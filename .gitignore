@@ -1,0 +1,5 @@
+node_modules/
+dist/
+share/
+.DS_Store
+.vercel
