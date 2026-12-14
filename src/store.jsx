@@ -13,6 +13,8 @@ import { MODES, DEFAULT_WORK, normWork, modeOf, checkpoints, capsOf } from './au
 import { WORKSPACES, PRODUCTS, wsById, productById, productsOf, parseTargets, familyLabel, wsByBrand, applyCatalog, loadCatalog, saveWorkspace as saveWsCatalog, saveProduct as saveProductCatalog } from './workspaces.js';
 import { AGENTS, TOOLS, JOB_SCRIPTS, PLAN_ORDER, NEW_PRODUCTS, parseNewProduct, aiCreativesOf, RADAR_ROWS, PLANS, DEFAULT_PLAN, planJobs, buildSteps, groupOfKey, CAMPAIGN_KINDS, syncAiCreatives, setMasterName } from './team.js';
 import { PLAN_DEFS, planDef, planRank, CREDIT_PRICE, CREDIT_COST, CREDIT_TASK, jobCredit, fmtCr, available, baseLeft, reservedSum, holding, monthKey, freshBilling, loadBilling, saveBilling, clearBilling, upgradeQuote, addMonth, renewText, BUY_MIN, BUY_MAX } from './billing.js';
+import { loadRoutine, saveRoutine, loadBriefs, saveBriefs, clearRoutine, isOffHours, dueBriefs, zoned, routineErrors, briefPlan, CHANNELS, ROUTINE_DEFAULT, localTz } from './routine.js';
+import { makeBrief } from './brief.js';
 import { PLUGINS, PLUGIN_BY, JOB_PLUGINS, PERM_META, usableConn, canUse, loadPlugins, savePlugins, mockAccount, pluginByText, scopeLabel, PLUGIN_TRANSPORT, pj, connsOf } from './plugins.js';
 
 // MY OCEAN은 제거했어요. 예전에 저장된 기록만 정리해요.
@@ -178,7 +180,7 @@ function init(mode) {
   else if (mode === 'fresh' || !prefs.onbDone) base = freshData();
   else { const saved = loadSaved(); base = saved ? normalize(saved) : demoData(); }
   // 플러그인 연결은 대화를 비워도 그대로 남아요 (이 브라우저에 따로 저장)
-  return { ...base, prefs, viewers: {}, typing: {}, plug: loadPlugins(), bill: loadBilling(prefs) };
+  return { ...base, prefs, viewers: {}, typing: {}, plug: loadPlugins(), bill: loadBilling(prefs), routine: loadRoutine(), brief: loadBriefs() };
 }
 
 // 서비스 이름이 ABLOO → KRILL로 바뀌었어요. 저장된 대화 · 업무 기록의 이름도 받침에 맞게 바꿔 불러와요.
@@ -1572,6 +1574,109 @@ async function creditTaskFlow(convId, text, key) {
   scheduleAll();
 }
 
+// ---------- 업무 루틴 · 일일 브리핑 ----------
+// 설정한 업무 시작 · 퇴근 시간에 KRILL이 먼저 브리핑을 보내요. 같은 날짜 · 종류의 브리핑은 한 번만 보내요.
+const routineSet = (fn) => { set((s) => { s.routine = s.routine || loadRoutine(); fn(s.routine, s); }); saveRoutine(S.routine); };
+const briefSet = (fn) => { set((s) => { s.brief = s.brief || loadBriefs(); fn(s.brief, s); }); saveBriefs(S.brief); };
+function offHoldOf(s) { return !!s.routine && !s.routine.offHours && isOffHours(s.routine, s.brief?.offSim); }
+const KIND_KO = { morning: '아침 브리핑', evening: '퇴근 브리핑' };
+
+// 업무 시간 외 자율 실행이 꺼져 있으면 진행 중인 업무를 안전한 지점에서 멈추고, 업무 시간이 되면 이어서 해요
+function applyOffHours() {
+  const off = offHoldOf(S);
+  const jobs = Object.values(S.jobs || {});
+  if (off) {
+    const live = jobs.filter((j) => JOB_LIVE.includes(j.status) && j.agent !== 'shield' && !j.draftId && !j.pauseReq && !j.offOk);
+    if (!live.length) return 0;
+    set((s) => { live.forEach((j0) => { const j = s.jobs[j0.id]; j.pauseReq = true; j.offPaused = true; jlog(j, '업무 시간 외 · 지금 단계를 마치고 멈춰요', 'wait'); }); });
+    return live.length;
+  }
+  const back = jobs.filter((j) => j.offPaused && (j.status === 'paused' || j.pauseReq));
+  if (!back.length) return 0;
+  set((s) => {
+    back.forEach((j0) => {
+      const j = s.jobs[j0.id];
+      j.offPaused = false;
+      if (j.status === 'paused') { j.status = 'queued'; j.action = '업무 시간이 돼서 이어서 할 순서를 기다리는 중'; } else j.pauseReq = false;
+      jlog(j, '업무 시간 · 멈춘 지점부터 이어서 진행', 'done');
+    });
+  });
+  scheduleAll();
+  return back.length;
+}
+
+function deliverBrief(kind, { manual = false } = {}) {
+  const r = S.routine || loadRoutine();
+  const plan = briefPlan(S.bill?.plan);
+  const b = makeBrief(S, { kind, routine: r, store: S.brief || loadBriefs(), planId: S.bill?.plan || 'free', now: new Date(), manual });
+  // 전달 채널: 기본은 KRILL 채팅, 외부 채널은 플러그인이 연결되고 발송 권한이 있을 때만 (Team 플랜)
+  const chans = [{ id: 'chat', ok: true }];
+  const cards = [];
+  for (const ch of (r.channels || []).filter((c) => c !== 'chat')) {
+    const meta = CHANNELS.find((x) => x.id === ch);
+    if (!meta) continue;
+    const conn = usableConn(S.plug, meta.plugin, {});
+    if (!plan.external) { chans.push({ id: ch, ok: false, why: 'Team 플랜에서 외부 채널로 보낼 수 있어요' }); continue; }
+    if (!conn) { chans.push({ id: ch, ok: false, why: `${meta.label} 연결이 필요해요` }); cards.push({ pluginId: meta.plugin, perm: 'exec', missingPerm: false }); continue; }
+    if (!canUse(conn, 'exec')) { chans.push({ id: ch, ok: false, why: `${meta.label} 발송 권한이 꺼져 있어요` }); cards.push({ pluginId: meta.plugin, perm: 'exec', missingPerm: true }); continue; }
+    chans.push({ id: ch, ok: true, to: conn.account, note: b.wsIds.length > 1 ? '업체별 비용 정보는 빼고 요약만 보냈어요' : '' });
+  }
+  b.delivery = { channels: chans, status: 'delivered' };
+  const dKey = `${b.dateKey}:${kind}`;
+  briefSet((x) => { x.items.unshift(b); if (!manual) x.done[dKey] = b.id; });
+  addMsg(MAIN, { from: 'abloo', type: 'brief', briefId: b.id, kind });
+  const sent = chans.filter((c) => c.id !== 'chat' && c.ok);
+  if (sent.length) {
+    plugSet((p) => {
+      sent.forEach((c) => {
+        const meta = CHANNELS.find((x) => x.id === c.id);
+        const conn = usableConn(p, meta.plugin, {});
+        p.uses.unshift({ id: uid('pu'), at: nowIso(), pluginId: meta.plugin, connId: conn?.id || null, agent: 'flow', jobId: null, act: `${KIND_KO[kind]} 전달`, perm: 'exec', projectId: null, projectTitle: KIND_KO[kind], wsId: null, n: 1, ok: true, sent: true });
+      });
+    });
+    sys(MAIN, `${josa(KIND_KO[kind], '을', '를')} ${sent.map((c) => CHANNELS.find((x) => x.id === c.id).label).join(' · ')}에도 보냈어요${sent.some((c) => c.note) ? ' · 업체별 비용 정보는 빼고 요약만 보냈어요' : ''}`);
+  }
+  cards.forEach((c) => askPlugin(MAIN, { pluginId: c.pluginId, perm: c.perm, missingPerm: c.missingPerm, required: false }));
+  notify('done', MAIN, null, `${josa(KIND_KO[kind], '이', '가')} 도착했어요`, kind === 'morning' ? `추천 업무 ${b.tasks.length}개 · 인사이트 ${b.insights.length}개` : `완료한 업무 ${b.impact.done}개 · 오늘 광고 ROAS ${b.perfToday.total.roas}%`, { briefId: b.id });
+  return b.id;
+}
+
+let briefBusy = false;
+function briefTick() {
+  if (briefBusy || !S.prefs?.onbDone || !S.routine) return;
+  briefBusy = true;
+  try {
+    applyOffHours();
+    dueBriefs(S.routine, S.brief?.done).forEach((d) => deliverBrief(d.kind));
+  } finally { briefBusy = false; }
+}
+setTimeout(() => { try { briefTick(); } catch (e) { /* noop */ } }, 1500);
+setInterval(() => { try { briefTick(); } catch (e) { /* noop */ } }, 15000);
+
+// 중요 이슈: Shield가 먼저 확인하고 해결할 수 있으면 해결해요. 사용자 판단이 필요할 때만 물어봐요.
+const ISSUE_KINDS = ['spend', 'account', 'policy', 'abnormal', 'drop', 'payment', 'automation'];
+function issueOf(kind, s) {
+  const r = s.routine || ROUTINE_DEFAULT;
+  const wsIds = (r.targets === 'all' || !Array.isArray(r.targets) ? WORKSPACES.map((w) => w.id) : r.targets).slice(0, Math.max(1, planOf(s).ws || 1));
+  const ws = wsById(wsIds[(s.brief?.issueN || 0) % wsIds.length]) || WORKSPACES[0];
+  const cp = (s.campaigns || []).find((c) => c.status === 'active') || { name: '운영 중인 캠페인' };
+  const cap = ws.budget?.autoCap || 100000;
+  const M = {
+    spend: { title: '광고비 과다 지출', body: `${ws.name}의 오늘 광고비가 자동 집행 한도(일 ${won(cap)})의 92%에 도달했어요.`, auto: '추가 증액과 새 광고 활성화를 멈췄어요. 이미 집행 중인 광고는 승인된 운영 규칙대로 유지해요.', need: false },
+    account: { title: '광고 계정 연결 오류', body: `${ws.name} Meta 광고 계정의 연결이 만료돼 성과 데이터를 받지 못하고 있어요.`, auto: '세 번 다시 시도했지만 계정 소유자의 재인증이 필요해요. 그동안 이 계정의 새 업무는 기다리고 다른 업체 업무는 계속해요.', need: true, actions: [{ id: 'reconnect', label: '광고 계정 다시 연결' }, { id: 'later', label: '나중에 하기' }] },
+    policy: { title: '광고 정책 위반 위험', body: `${ws.name} 신규 소재 문구에 효능을 단정하는 표현이 있어 광고 심사에서 거절될 수 있어요.`, auto: 'Bloom에게 문구 수정을 요청해 업체 가이드에 맞는 표현으로 바꿨어요. 수정본은 Shield 검수를 다시 통과했어요.', need: false },
+    abnormal: { title: '비정상적인 광고 집행', body: `'${cp.name}'에서 30분 동안 노출은 늘었지만 클릭이 0건이에요. 랜딩 페이지 오류일 수 있어요.`, auto: '광고비가 새지 않게 해당 광고 세트를 일시중지했어요. 다시 켤지 정해 주세요.', need: true, actions: [{ id: 'keep', label: '일시중지 유지' }, { id: 'resume', label: '다시 켜기' }] },
+    drop: { title: '급격한 성과 하락', body: `${ws.name}의 최근 3시간 ROAS가 전일 같은 시간대보다 41% 낮아요.`, auto: '기존 운영 목표 범위라 Cloud에게 원인 분석을 맡겼어요. 결과는 퇴근 브리핑에 함께 정리할게요.', need: false },
+    payment: { title: '추가 결제 및 권한 확인 필요', body: '대기 중인 업무에 필요한 크레딧이 남은 크레딧보다 많아요.', auto: '설정한 추가 비용 한도 밖이라 결제하지 않고 해당 업무만 기다리게 했어요.', need: true, actions: [{ id: 'billing', label: '플랜 및 사용량 보기' }, { id: 'later', label: '나중에 하기' }] },
+    automation: { title: '자동화 실행 실패', body: '주간 성과 리포트를 Google Sheets에 저장하는 중 오류가 났어요.', auto: 'Flow가 한 번 더 시도해서 저장을 마쳤어요. 같은 오류가 반복되면 알려 드릴게요.', need: false },
+  };
+  return { kind, wsId: ws.id, ws: ws.name, ...M[kind] };
+}
+
+export function briefById(state, id) { return (state.brief?.items || []).find((b) => b.id === id) || null; }
+export const briefUnread = (state) => (state.brief?.items || []).filter((b) => !b.read).length;
+export const offHoursNow = (state) => isOffHours(state.routine, state.brief?.offSim);
+
 // ---------- 플러그인 (Mock) ----------
 // 에이전트는 연결된 플러그인을 승인된 권한 안에서 확인 없이 써요. 연결 · 새 권한이 필요할 때만 물어봐요.
 // 업무의 업체 전용 계정 → 팀 공용 → 개인용 순서로 고르고, 다른 업체 계정은 쓰지 않아요.
@@ -1824,7 +1929,13 @@ function scheduleAll() {
     const at = nowIso();
     const ready = [];
     const hold = (j, why, kind, who) => { if (j.waitReason !== why) { j.waitReason = why; j.waitKind = kind; j.waitFor = who; j.action = why; j.updatedAt = at; } };
+    // 업무 시간 외 자율 실행이 꺼져 있으면 새 업무는 다음 업무 시작 시간까지 기다려요 (Shield의 안전 모니터링은 계속해요)
+    const offHold = offHoldOf(s);
     for (const j of q) {
+      if (offHold && j.agent !== 'shield' && !j.offOk) {
+        hold(j, `업무 시간 외라 다음 업무 시작 시간(${s.routine.start})에 이어서 해요`, 'offhours', 'master');
+        continue;
+      }
       const deps = j.deps.map((d) => s.jobs[d]).filter(Boolean);
       const broken = deps.find((d) => ['stopped', 'failed'].includes(d.status));
       if (broken) {
@@ -3148,13 +3259,13 @@ export const G = {
     setPrefs({ aiName: n });
   },
   setOnbStep(step) { setPrefs({ onbStep: step }); },
-  setOnbMeta(patch) { setPrefs(Object.fromEntries(Object.entries(patch || {}).filter(([k]) => ['teamSeen', 'policyVersion', 'policyAt'].includes(k)))); },
+  setOnbMeta(patch) { setPrefs(Object.fromEntries(Object.entries(patch || {}).filter(([k]) => ['teamSeen', 'policyVersion', 'policyAt', 'onbPending'].includes(k)))); },
   // 개인화 완료: 자율 실행은 켜고, 추가 결제 · 광고비는 명시적으로 바꾸기 전까지 승인 필요예요
   completeOnboarding({ work, skipped } = {}) {
     const base = { mode: 'auto', extraCost: 'ask', adSpend: 'ask' };
     G.setWork(work ? { ...base, ...work } : base, 'u1');
     const at = nowIso();
-    setPrefs({ onbDone: true, onbStep: null, policyVersion: S.prefs.policyVersion || POLICY_VERSION, policyAt: S.prefs.policyAt || at, costSkipped: !!skipped });
+    setPrefs({ onbDone: true, onbStep: null, onbPending: null, policyVersion: S.prefs.policyVersion || POLICY_VERSION, policyAt: S.prefs.policyAt || at, costSkipped: !!skipped });
     S = init('fresh');
     set((s) => {
       const c = conv(s, MAIN) || (s.conversations = [emptyThread()], s.conversations[0]);
@@ -3168,7 +3279,7 @@ export const G = {
     persist();
     return MAIN;
   },
-  restartOnboarding() { waiters.clear(); try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ } clearBilling(); setPrefs({ introDone: false, onbDone: false, authed: false, onbStep: null }); S = init('fresh'); S.bill = freshBilling('free'); saveBilling(S.bill); subs.forEach((f) => f()); },
+  restartOnboarding() { waiters.clear(); try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ } clearBilling(); clearRoutine(); setPrefs({ introDone: false, onbDone: false, authed: false, onbStep: null }); S = init('fresh'); S.bill = freshBilling('free'); saveBilling(S.bill); subs.forEach((f) => f()); },
   // 업무 진행 방식 · 확인 조건 바꾸기
   setWork(patch, uid = 'u1') {
     const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => ['mode', 'extraCost', 'extraCap', 'adSpend', 'spendCap', 'wsShares'].includes(k)));
@@ -3639,6 +3750,82 @@ export const G = {
     jpatch(pr.jobs.block, (x) => { x.status = 'stopped'; x.finishedAt = nowIso(); x.action = '승인 거절 · 광고를 만들지 않았어요'; jlog(x, `승인 거절 · ${nameOf(by)}`, 'user'); });
     ppatch(pid, (p) => { p.status = 'stopped'; p.stage = 'rejected'; });
     say(pr.convId, { text: '알겠어요. 광고는 만들지 않았어요. 소재 5개와 분석 리포트는 프로젝트에 남겨 둘게요. 조건을 바꿔서 다시 준비하려면 말씀해 주세요.' });
+  },
+  // ---------- 업무 루틴 · 일일 브리핑 ----------
+  // 저장한 설정은 다음 예정 브리핑부터 적용해요 (이미 지난 오늘의 브리핑 시각은 건너뛰어요)
+  saveRoutine(patch, { quiet = false } = {}) {
+    const next = { ...(S.routine || loadRoutine()), ...patch };
+    if (Object.keys(routineErrors(next)).length) return false;
+    const before = S.routine || {};
+    const z = zoned(next.tz || localTz());
+    routineSet((r) => { Object.assign(r, patch, { setAt: nowIso(), skipped: false, since: { dateKey: z.dateKey, min: z.min + 1 } }); });
+    if (!quiet) sys(MAIN, `업무 루틴을 저장했어요 · 다음 예정 브리핑부터 적용돼요`);
+    if (before.offHours !== S.routine.offHours || before.start !== S.routine.start || before.end !== S.routine.end || JSON.stringify(before.days) !== JSON.stringify(S.routine.days)) { applyOffHours(); scheduleAll(); }
+    return true;
+  },
+  // 온보딩에서 '나중에 설정하기': 정기 브리핑은 꺼 두고, 설정에서 언제든 켤 수 있어요
+  skipRoutine() { routineSet((r) => { Object.assign(r, { ...ROUTINE_DEFAULT, tz: r.tz || localTz(), morning: false, evening: false, skipped: true, setAt: null, since: null }); }); },
+  runBrief(kind) { return deliverBrief(kind, { manual: true }); },
+  markBriefRead(id) { if (briefById(S, id) && !briefById(S, id).read) briefSet((b) => { const x = b.items.find((i) => i.id === id); if (x) x.read = true; }); },
+  markAllBriefsRead() { briefSet((b) => { b.items.forEach((x) => { x.read = true; }); }); },
+  // 추천 업무 맡기기: 업무마다 담당 에이전트에게 배정하고, Back Stage에서 바로 확인할 수 있어요
+  delegateBriefTasks(briefId, ids, by = 'u1') {
+    const b = briefById(S, briefId);
+    if (!b) return [];
+    const list = (b.tasks || []).filter((t) => ids.includes(t.id) && t.status !== 'delegated');
+    if (!list.length) return [];
+    const made = [];
+    for (const t of list) {
+      const np = t.productId ? productById(t.productId) : null;
+      let pid = null;
+      if (np) pid = ensureProjectFor(np, MAIN);
+      else { const ws = wsById(t.wsId); set((s) => { pid = opsProjectFor(s, { productId: null, wsId: t.wsId, accountId: ws?.defaultAccount, convId: MAIN, createdAt: nowIso() }).id; }); }
+      const pr = S.projects[pid];
+      const j = makeJob({ convId: MAIN, projectId: pid, key: t.key, title: t.title, params: t.params || null, P: pr?.params || {}, ord: 70, agent: t.agent });
+      j.briefTask = t.id; j.briefId = briefId;
+      jlog(j, `${KIND_KO[b.kind]} 추천 업무 · ${nameOf(by)}님이 맡김`, 'user');
+      set((s) => { s.jobs[j.id] = j; s.projects[pid].jobs[`brief_${j.id}`] = j.id; });
+      made.push({ t, j });
+    }
+    briefSet((x) => { const bb = x.items.find((i) => i.id === briefId); bb?.tasks.forEach((t) => { const m = made.find((y) => y.t.id === t.id); if (m) { t.status = 'delegated'; t.jobId = m.j.id; t.at = nowIso(); } }); });
+    const cr = made.reduce((a, { j }) => a + jobCredit(j), 0);
+    const byAg = {};
+    made.forEach(({ j }) => { byAg[j.agent] = (byAg[j.agent] || 0) + 1; });
+    sys(MAIN, `${KIND_KO[b.kind]} 추천 업무 ${made.length}개를 맡겼어요 · ${Object.entries(byAg).map(([a, n]) => `${agentName(a)} ${n}`).join(' · ')}${cr ? ` · 예상 ${fmtCr(cr)} 크레딧` : ''}`);
+    scheduleAll();
+    return made.map((m) => m.j.id);
+  },
+  laterBriefTasks(briefId, ids) { briefSet((x) => { const bb = x.items.find((i) => i.id === briefId); bb?.tasks.forEach((t) => { if (ids.includes(t.id) && t.status === 'new') t.status = 'later'; }); }); },
+  reopenBriefTask(briefId, id) { briefSet((x) => { const t = x.items.find((i) => i.id === briefId)?.tasks.find((y) => y.id === id); if (t && t.status === 'later') t.status = 'new'; }); },
+  // 테스트: 중요 이슈 발생 · 업무 시간 외 실행 · 광고 성과 데이터 갱신
+  raiseIssue(kind0) {
+    const kind = kind0 || ISSUE_KINDS[(S.brief?.issueN || 0) % ISSUE_KINDS.length];
+    const is = { id: uid('is'), at: nowIso(), resolved: false, ...issueOf(kind, S) };
+    if (!is.need) is.resolved = true;
+    briefSet((b) => { b.issues.unshift(is); b.issueN = (b.issueN || 0) + 1; });
+    if (S.routine?.alerts !== false) addMsg(MAIN, { from: 'abloo', type: 'issue', issueId: is.id });
+    else sys(MAIN, `Shield · ${is.title} 확인 · ${is.need ? '확인이 필요해 퇴근 브리핑에 함께 정리할게요' : '자동으로 처리했어요'} (실시간 알림 꺼짐)`);
+    if (is.need) notify('action', MAIN, null, `중요 이슈 · ${is.title}`, is.body, { issueId: is.id });
+    return is.id;
+  },
+  issueDecision(id, choice, by = 'u1') {
+    const is = (S.brief?.issues || []).find((x) => x.id === id);
+    if (!is || is.resolved) return;
+    const label = is.actions?.find((a) => a.id === choice)?.label || choice;
+    briefSet((b) => { const x = b.issues.find((i) => i.id === id); if (x) { x.resolved = choice !== 'later'; x.choice = choice; x.decidedAt = nowIso(); x.by = by; } });
+    sys(MAIN, `중요 이슈 '${is.title}' · ${label} · ${nameOf(by)}`);
+  },
+  setOffSim(on) {
+    briefSet((b) => { b.offSim = !!on; });
+    const autoOn = S.routine?.offHours !== false;
+    const n = applyOffHours();
+    if (on) sys(MAIN, autoOn ? '업무 시간 외로 바꿨어요 · 자율 실행이 켜져 있어 승인된 업무, 광고 운영과 모니터링을 그대로 이어가요' : `업무 시간 외로 바꿨어요 · 자율 실행이 꺼져 있어 새 업무는 다음 업무 시작 시간까지 기다려요${n ? ` · 진행 중인 업무 ${n}개는 안전한 지점에서 멈춰요` : ''} · 집행 중인 광고와 안전 모니터링은 그대로예요`);
+    else sys(MAIN, `업무 시간으로 돌아왔어요${n ? ` · 멈춰 둔 업무 ${n}개를 이어서 해요` : ''}`);
+    scheduleAll();
+  },
+  refreshPerf() {
+    briefSet((b) => { b.perfTick = (b.perfTick || 0) + 1; b.freshAt = nowIso(); });
+    sys(MAIN, '광고 성과 데이터를 새로 받아왔어요 · 다음 브리핑부터 반영돼요');
   },
 };
 

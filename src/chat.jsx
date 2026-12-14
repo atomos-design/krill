@@ -1,3 +1,4 @@
+import { BriefMsg, IssueMsg } from './briefui.jsx';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp, Plus, ImagePlus, LayoutGrid, Building2, X, FileText, Info, MoreVertical, ChevronLeft, ArrowRight, CircleCheck, CircleAlert, CircleX,
@@ -1250,6 +1251,8 @@ function AbMessage({ m, convId, isLastAb }) {
     case 'credit': return <CreditMsg m={m} convId={convId} />;
     case 'slots': return <SlotsMsg m={m} convId={convId} />;
     case 'jobdone': return <JobDoneMsg m={m} />;
+    case 'brief': return <BriefMsg m={m} />;
+    case 'issue': return <IssueMsg m={m} />;
     default: return null;
   }
 }

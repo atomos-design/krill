@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback, createContext, useContext } from 'react';
 import {
+  Clock3,
   X, Check, Clock, Pause, Play, FileText, LoaderCircle, CircleCheck, CircleX, CircleAlert, Info, TriangleAlert, Link2Off, Link2, Inbox, Hourglass, Ban, BellRing, ShieldCheck, Lightbulb, ListChecks, MousePointer2, ScanSearch,
 } from 'lucide-react';
 import { EmptyArt } from './brand.jsx';
@@ -192,8 +193,9 @@ export const JOB_STATUS = {
   // 대기 중인 업무의 세부 상태 — 개별 업무 카드에서 보여 줘요
   credit: { label: '크레딧 부족', tone: 'warning', icon: CircleAlert },
   perm: { label: '권한 필요', tone: 'warning', icon: ShieldCheck },
+  offhours: { label: '업무 시간 외 대기', tone: 'neutral', icon: Clock3 },
 };
-export const jobStatusKey = (j) => (j?.status === 'queued' && j.waitKind === 'credit' ? 'credit' : j?.status === 'queued' && j.waitKind === 'plugin' ? 'perm' : j?.status);
+export const jobStatusKey = (j) => (j?.status === 'queued' && j.waitKind === 'credit' ? 'credit' : j?.status === 'queued' && j.waitKind === 'plugin' ? 'perm' : j?.status === 'queued' && j.waitKind === 'offhours' ? 'offhours' : j?.status);
 export const ACTIVE_TASK = ['received', 'preparing', 'working', 'executing'];
 export const WAITING_TASK = ['needs_input', 'awaiting_approval'];
 

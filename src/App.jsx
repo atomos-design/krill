@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import {
   SquarePen, MessageSquare, LayoutGrid, Megaphone, ListChecks, Link2, Bell, Settings, PanelLeftClose, PanelLeftOpen, RotateCcw, Info, Pause,
   Menu, MessageSquareMore, PenLine, LogOut, ListTodo, MonitorPlay, FolderKanban, Store, CircleAlert, CircleCheck, TriangleAlert, CircleX, Monitor, Tablet, Smartphone, Maximize2, X, Ban, Trash2, ChevronLeft, SlidersHorizontal, Lock, PlayCircle, Forward, ShieldCheck, Pencil, Undo2, UserRound, Eye, Users, UserPlus, Clock, Puzzle, CreditCard,
+  AlarmClock,
 } from 'lucide-react';
 import { G, InstCtx, store, useStore, MAIN, threadOf, memberOf, nameOf, prefOf, canAct, targetTitle, projectOfCampaignId } from './store.jsx';
 import { BpCtx, bpOf, Button, IconButton, Modal, Note, Dropdown, Tooltip, useBreakpoint, Seg, Decision } from './ui.jsx';
@@ -21,6 +22,8 @@ import { ProjectsPage, WorkspacesPage, WsFormModal, ProductFormModal, STOP_PROJE
 import { PLANS, DEFAULT_PLAN } from './team.js';
 import { PluginsPage, PluginPanel, PluginConnectModal, PluginDisconnectModal } from './pluginsui.jsx';
 import { PLUGINS, connsOf } from './plugins.js';
+import { RoutinePage, RoutineTests } from './briefui.jsx';
+import { briefUnread } from './store.jsx';
 import { BillingPage, PlanChangeModal, CreditChargeModal, PayMethodModal, ReceiptModal, CancelSubModal, PlanBrief } from './billingui.jsx';
 const plugOn = (s) => PLUGINS.filter((p) => connsOf(s.plug, p.id).length).length;
 
@@ -36,6 +39,7 @@ const liveJobs = (s) => Object.values(s.jobs || {}).filter((j) => j.convId === t
 const SETTINGS_MENU = [
   { id: 'settings', label: '진행 방식 설정', icon: SlidersHorizontal },
   { id: 'billing', label: '플랜 및 사용량', icon: CreditCard },
+  { id: 'routine', label: '업무 루틴', icon: AlarmClock },
   { id: 'aiName', label: 'AI 이름 바꾸기', icon: PenLine },
   { id: 'restartOnb', label: '온보딩부터 다시 시작', icon: RotateCcw },
   { id: 'dive', label: '온보딩 화면 보기', icon: PlayCircle },
@@ -43,7 +47,7 @@ const SETTINGS_MENU = [
   { id: 'reset', label: '대화 처음부터 시작', icon: Trash2 },
   { id: 'logout', label: '로그아웃', icon: LogOut },
 ];
-const runSettings = (actions, id) => (id === 'dive' ? actions.showDive() : id === 'logout' ? actions.signOut() : id === 'billing' ? actions.openBilling({ tab: 'plan' }) : actions.setModal({ type: id }));
+const runSettings = (actions, id) => (id === 'dive' ? actions.showDive() : id === 'logout' ? actions.signOut() : id === 'billing' ? actions.openBilling({ tab: 'plan' }) : id === 'routine' ? actions.openRoutine({ tab: 'settings', briefId: null }) : actions.setModal({ type: id }));
 
 // ---------- per-device UI instance ----------
 function useInstance(id, initialBp, initialUser = 'u1') {
@@ -75,6 +79,7 @@ function useInstance(id, initialBp, initialUser = 'u1') {
       // 플러그인 상세는 플러그인 화면 오른쪽 패널로 열어요
       // 플랜 및 사용량 (설정) — tab: 내 플랜 · 사용량 · 크레딧 관리 · 결제 관리, view: 'compare'면 플랜 비교
       openBilling: ({ tab, view } = {}) => { setModal(null); upd((u) => ({ route: 'billing', panel: null, navOpen: false, billTab: tab || u.billTab || 'plan', billView: view === undefined ? null : view })); },
+      openRoutine: ({ tab, briefId, focus } = {}) => { setModal(null); upd((u) => ({ route: 'routine', panel: null, navOpen: false, routineTab: tab || u.routineTab || 'settings', briefId: briefId === undefined ? u.briefId : briefId, briefFocus: focus || null })); },
       openPlugin: (pluginId) => { setModal(null); upd({ route: 'plugins', navOpen: false, panel: { type: 'plugin', pluginId } }); },
       setProjFmt: (fmt) => { try { localStorage.setItem('krill-proj-fmt', fmt); } catch (e) { /* noop */ } upd({ projFmt: fmt }); },
       openProject: (projectId) => { setModal(null); setToasts((t) => t.filter((x) => !x.noti)); upd({ route: 'projects', panel: null, navOpen: false, projectId: projectId || null }); },
@@ -274,6 +279,7 @@ function Sidebar() {
         <button className="util" aria-current={state.route === 'workspaces' ? 'page' : undefined} onClick={() => actions.nav('workspaces')}><Store aria-hidden="true" />업체 및 제품</button>
         <button className="util" aria-current={state.route === 'accounts' ? 'page' : undefined} onClick={() => actions.nav('accounts')}><Link2 aria-hidden="true" />광고 계정 연동</button>
         <button className="util" aria-current={state.route === 'plugins' ? 'page' : undefined} onClick={() => actions.nav('plugins')}><Puzzle aria-hidden="true" />플러그인<span className="cnt">연결 {plugOn(state)}</span></button>
+        <button className="util" aria-current={state.route === 'routine' ? 'page' : undefined} onClick={() => actions.openRoutine({ tab: briefUnread(state) ? 'history' : state.routineTab || 'settings', briefId: null })}><AlarmClock aria-hidden="true" />업무 루틴{briefUnread(state) > 0 ? <span className="cnt is-new">새 브리핑 {briefUnread(state)}</span> : null}</button>
         <button className="util" onClick={() => actions.setModal({ type: 'team' })}><Users aria-hidden="true" />팀원<span className="cnt">{state.members.filter((m) => m.status === 'active').length}명</span></button>
       </div>
       <div className="sb-bottom">
@@ -316,6 +322,7 @@ function Rail({ desktop }) {
       {item('workspaces', '업체 및 제품', Store, () => actions.nav('workspaces'), state.route === 'workspaces')}
       {item('accounts', '광고 계정 연동', Link2, () => actions.nav('accounts'), state.route === 'accounts')}
       {item('plugins', '플러그인', Puzzle, () => actions.nav('plugins'), state.route === 'plugins')}
+      {item('routine', '업무 루틴', AlarmClock, () => actions.openRoutine({ tab: briefUnread(state) ? 'history' : 'settings', briefId: null }), state.route === 'routine', briefUnread(state))}
       {item('team', '팀원', Users, () => actions.setModal({ type: 'team' }))}
       <span className="grow" />
       <Dropdown
@@ -375,6 +382,7 @@ function MobileMenu() {
     { id: 'workspaces', label: '업체 및 제품', icon: Store, run: () => actions.nav('workspaces'), cur: state.route === 'workspaces' },
     { id: 'accounts', label: '광고 계정 연동', icon: Link2, run: () => actions.nav('accounts'), cur: state.route === 'accounts' },
     { id: 'plugins', label: '플러그인', icon: Puzzle, run: () => actions.nav('plugins'), cur: state.route === 'plugins', cnt: `연결 ${plugOn(state)}` },
+    { id: 'routine', label: '업무 루틴', icon: AlarmClock, run: () => actions.openRoutine({ tab: briefUnread(state) ? 'history' : 'settings', briefId: null }), cur: state.route === 'routine', cnt: briefUnread(state) ? `새 브리핑 ${briefUnread(state)}` : '' },
     { id: 'team', label: '팀원', icon: Users, run: () => actions.setModal({ type: 'team' }), cnt: `${state.members.filter((m) => m.status === 'active').length}명` },
   ];
   return (
@@ -510,6 +518,7 @@ function SettingsModal() {
               </label>
             ))}
           </div>
+          <RoutineTests />
           <label className="check" style={{ marginTop: 16 }}><input type="checkbox" checked={s.libraryError} onChange={(e) => actions.setSettings({ libraryError: e.target.checked })} />광고 소재 탐색 · 라이브러리 오류 상태로 보기</label>
         </section>
         <section>
@@ -770,8 +779,9 @@ function Shell() {
   else if (r === 'workspaces') screen = <WorkspacesPage />;
   else if (r === 'plugins') screen = <PluginsPage />;
   else if (r === 'billing') screen = <BillingPage />;
+  else if (r === 'routine') screen = <RoutinePage />;
   else screen = <Accounts />;
-  const showBottom = bp === 'mobile' && ['chat', 'projects', 'work', 'library', 'workspaces', 'plugins', 'billing'].includes(r) && !(r === 'work' && state.workJob);
+  const showBottom = bp === 'mobile' && ['chat', 'projects', 'work', 'library', 'workspaces', 'plugins', 'billing', 'routine'].includes(r) && !(r === 'work' && state.workJob);
   const mobileBar = bp === 'mobile' && r !== 'chat';
   return (
     <div className={`ab-app bp-${bp} ${bp === 'mobile' && state.navOpen ? 'menu-open' : ''}`} ref={rootRef} onKeyDown={(e) => { if (e.key === 'Escape' && state.panel && !document.querySelector('.overlay,.sheet,.fullscreen')) actions.closePanel(); }}>

@@ -2,7 +2,7 @@
 // 브랜드 스토리(더 깊은 곳으로 → COLLECT · CONNECT · CREATE → BLOOM)를 따라 수면에서 심해로 내려가요.
 // 마지막에 같은 대화 스레드에서 온보딩 대화가 이어져요.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, ChevronUp, ChevronLeft, Sparkles, LogIn, Globe, LoaderCircle, CircleAlert, ShieldCheck, Wallet, MonitorPlay, Layers, Check } from 'lucide-react';
+import { ArrowDown, ChevronUp, ChevronLeft, Sparkles, LogIn, Globe, LoaderCircle, CircleAlert, ShieldCheck, Wallet, MonitorPlay, Layers, Check, Sunrise, Sunset } from 'lucide-react';
 import { G, useStore, POLICY_VERSION } from './store.jsx';
 import { Button, Modal } from './ui.jsx';
 import { WorkPrefsForm } from './chat.jsx';
@@ -12,6 +12,8 @@ import { josa } from './utils.js';
 import { Family, Wordmark, Abloo, LogoMark } from './brand.jsx';
 import { AGENTS, DEFAULT_AI_NAME, agentVars } from './team.js';
 import { IMG } from './assets.js';
+import { DaysPicker, TimePair } from './briefui.jsx';
+import { routineErrors, hmLabel, localTz } from './routine.js';
 
 const STOPS = [
   {
@@ -271,7 +273,7 @@ export function Dive({ preview = false, onClose, start = 0 }) {
 
 // ---------- 인증 · 개인화 (ONB-05 ~ ONB-09) ----------
 // 심해 배경 위에 정돈된 패널로 이어져요. 단계는 이 브라우저에 저장돼서 새로 고침해도 이어서 해요.
-const P_STEPS = [['name', 'AI 이름'], ['team', '팀 소개'], ['policy', '실행 방식']];
+const P_STEPS = [['name', 'AI 이름'], ['team', '팀 소개'], ['policy', '실행 방식'], ['routine', '업무 루틴']];
 function OnbShell({ label, step, wide, children }) {
   const idx = P_STEPS.findIndex(([k]) => k === (step === 'cost' ? 'policy' : step));
   return (
@@ -439,7 +441,7 @@ const POLICY = [
   [Layers, '부분 대기', '확인이 필요한 일이 생겨도 가능한 다른 업무는 계속 진행해요.'],
 ];
 function PolicyStep() {
-  const accept = (to) => { G.setOnbMeta({ policyVersion: POLICY_VERSION, policyAt: new Date().toISOString() }); if (to === 'cost') G.setOnbStep('cost'); else G.completeOnboarding({}); };
+  const accept = (to) => { G.setOnbMeta({ policyVersion: POLICY_VERSION, policyAt: new Date().toISOString(), onbPending: { from: 'policy' } }); G.setOnbStep(to === 'cost' ? 'cost' : 'routine'); };
   return (
     <OnbShell label="자율 실행 정책 안내" step="policy">
       <h1 className="onb-t">업무는 저희에게 맡겨 주세요.</h1>
@@ -477,8 +479,43 @@ function CostStep() {
       <div className="onb-acts is-row">
         <Button variant="ghost" icon={ChevronLeft} onClick={() => G.setOnbStep('policy')}>이전</Button>
         <span className="grow" />
-        <Button variant="secondary" onClick={() => G.completeOnboarding({ skipped: true })}>나중에 설정하기</Button>
-        <Button variant="primary" className="onb-go" disabled={bad} onClick={() => G.completeOnboarding({ work: v })}>이 설정으로 시작하기</Button>
+        <Button variant="secondary" onClick={() => { G.setOnbMeta({ onbPending: { from: 'cost', skipped: true } }); G.setOnbStep('routine'); }}>나중에 설정하기</Button>
+        <Button variant="primary" className="onb-go" disabled={bad} onClick={() => { G.setOnbMeta({ onbPending: { from: 'cost', work: v } }); G.setOnbStep('routine'); }}>이 설정으로 다음</Button>
+      </div>
+    </OnbShell>
+  );
+}
+
+// 개인화 마지막 단계: 업무 루틴 (선택) — 건너뛰면 정기 브리핑은 꺼 두고, 설정에서 언제든 켤 수 있어요
+function RoutineStep() {
+  const { state } = useStore();
+  const pend = state.prefs.onbPending || { from: 'policy' };
+  const [v, setV] = useState(() => ({ days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00' }));
+  const errs = routineErrors({ ...state.routine, ...v });
+  const finish = (on) => {
+    if (on) G.saveRoutine({ ...v, morning: true, evening: true, offHours: true, alerts: true, channels: ['chat'], targets: 'all', tz: state.routine?.tz || localTz() }, { quiet: true });
+    else G.skipRoutine();
+    G.completeOnboarding(pend.work ? { work: pend.work } : pend.skipped ? { skipped: true } : {});
+  };
+  return (
+    <OnbShell label="업무 루틴 설정" step="routine">
+      <p className="onb-say"><AgentAvatar id="master" size={28} /><span>매일 업무를 시작할 때 필요한 인사이트를 가져오고, 퇴근할 때는 오늘 만들어 낸 결과를 정리해 드릴게요. 평소 업무 시간을 알려주시겠어요?</span></p>
+      <h1 className="onb-t">평소 업무 시간을 알려 주세요.</h1>
+      <span className="field-label">근무 요일</span>
+      <DaysPicker value={v.days} onChange={(days) => setV((x) => ({ ...x, days }))} />
+      {errs.days && <p className="field-err" role="alert">{errs.days}</p>}
+      <TimePair value={v} onChange={(x) => setV((y) => ({ ...y, start: x.start, end: x.end }))} />
+      {errs.time && <p className="field-err" role="alert">{errs.time}</p>}
+      <ul className="onb-brief">
+        <li><span className="onb-bi is-am"><Sunrise aria-hidden="true" /></span><span><b>{hmLabel(v.start)} · 아침 브리핑</b><span>어제의 광고 성과, 오늘의 마케팅 인사이트, 지금 하면 좋은 업무를 먼저 가져와요.</span></span></li>
+        <li><span className="onb-bi is-pm"><Sunset aria-hidden="true" /></span><span><b>{hmLabel(v.end)} · 퇴근 브리핑</b><span>오늘 에이전트들이 한 일과 광고 성과, 다음 업무일에 이어 할 일을 정리해요.</span></span></li>
+      </ul>
+      <p className="onb-note">업무 시간은 브리핑을 보내는 기준이에요. 퇴근 시간 이후에도 승인된 업무와 광고 모니터링은 이어서 하고, 설정에서 언제든 바꿀 수 있어요.</p>
+      <div className="onb-acts is-row">
+        <Button variant="ghost" icon={ChevronLeft} onClick={() => G.setOnbStep(pend.from === 'cost' ? 'cost' : 'policy')}>이전</Button>
+        <span className="grow" />
+        <Button variant="secondary" onClick={() => finish(false)}>나중에 설정하기</Button>
+        <Button variant="primary" className="onb-go" disabled={Object.keys(errs).length > 0} onClick={() => finish(true)}>이 시간으로 설정하기</Button>
       </div>
     </OnbShell>
   );
@@ -493,6 +530,7 @@ export function OnbGate() {
   if (step === 'team') return <TeamStep />;
   if (step === 'policy') return <PolicyStep />;
   if (step === 'cost') return <CostStep />;
+  if (step === 'routine') return <RoutineStep />;
   return <NameStep />;
 }
 
