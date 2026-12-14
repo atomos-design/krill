@@ -3375,3 +3375,18 @@ button.dv-tick:focus-visible { outline: 2px solid var(--amber); outline-offset: 
   .bf-sh .bf-sub { display: none; }
   .rt-day { width: 40px; }
 }
+
+/* 광고 라이브러리: 카드 성과 */
+.lperf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; padding: 9px 10px; border-radius: 10px; background: var(--bg2); margin-top: -2px; }
+.lperf span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.lperf em { font-style: normal; font-size: 11px; color: var(--t3); white-space: nowrap; }
+.lperf b { font-size: 14px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lperf i { grid-column: 1 / -1; font-style: normal; font-size: 11px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lperf.is-own { background: #eef3ff; }
+.lperf.is-own span:first-child b { color: var(--atomos); }
+.lperf .lsg b { display: inline-flex; align-items: center; gap: 5px; }
+.lperf .lsg b::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); flex: none; }
+.lperf.sg-high .lsg b::before { background: #16803d; }
+.lperf.sg-mid .lsg b::before { background: #b7791f; }
+.lperf.sg-low .lsg b::before { background: #a3a3a3; }
+.lperf.sg-new .lsg b::before { background: #0038ff; }

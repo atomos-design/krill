@@ -13,9 +13,38 @@ import { PanelHeader } from './draft.jsx';
 
 const DATE_OPTS = [{ id: 'all', label: '전체 기간' }, { id: '7', label: '최근 7일' }, { id: '30', label: '최근 30일' }, { id: '90', label: '최근 90일' }];
 const SOURCE_OPTS = [{ id: 'all', label: '전체 소재' }, { id: 'own', label: '자사 소재' }, { id: 'external', label: '외부 광고' }];
-const SORT_OPTS = [{ id: 'recent', label: '최근 등록순' }, { id: 'long', label: '게재 기간순' }];
+const SORT_OPTS = [{ id: 'recent', label: '최근 등록순' }, { id: 'perf', label: '성과순' }, { id: 'long', label: '게재 기간순' }];
+// 외부 광고는 실제 성과가 공개되지 않아요. 오래 게재되고 변형이 많을수록 반응이 좋은 광고일 가능성이 높아서 공개 신호로만 판단해요.
+export function signalOf(c) {
+  if (c.activeDays < 7) return { id: 'new', label: '신규', score: 0 };
+  const score = c.activeDays / 30 + c.variants / 3;
+  return score >= 3 ? { id: 'high', label: '높음', score } : score >= 1.6 ? { id: 'mid', label: '보통', score } : { id: 'low', label: '낮음', score };
+}
+const perfRank = (c) => (c.perf ? 1000 + c.perf.roas : signalOf(c).score);
 
 function fmtIcon(f) { return f === '영상' ? Film : f === '카루셀' ? Images : ImageIcon; }
+
+function LibPerf({ c }) {
+  if (c.perf) {
+    return (
+      <div className="lperf is-own" aria-label={`${c.perf.period} 성과`}>
+        <span><em>ROAS</em><b>{c.perf.roas}%</b></span>
+        <span><em>CTR</em><b>{c.perf.ctr}%</b></span>
+        <span><em>구매</em><b>{num(c.perf.purchases)}건</b></span>
+        <i>{c.perf.period} · 광고 계정</i>
+      </div>
+    );
+  }
+  const sg = signalOf(c);
+  return (
+    <div className={`lperf is-ext sg-${sg.id}`} aria-label={`반응 신호 ${sg.label}`}>
+      <span className="lsg"><em>반응 신호</em><b>{sg.label}</b></span>
+      <span><em>게재</em><b>{c.activeDays}일</b></span>
+      <span><em>변형</em><b>{c.variants}개</b></span>
+      <i>공개 정보 기준 · 실제 성과 아님</i>
+    </div>
+  );
+}
 
 export function Library() {
   const { state, actions } = useStore();
@@ -46,7 +75,7 @@ export function Library() {
       if (f.date !== 'all' && daysBetween(c.registeredAt, DATA_TODAY) > +f.date) return false;
       return true;
     });
-    r = r.sort((a, b) => (sort === 'recent' ? (a.registeredAt < b.registeredAt ? 1 : -1) : b.activeDays - a.activeDays));
+    r = r.sort((a, b) => (sort === 'recent' ? (a.registeredAt < b.registeredAt ? 1 : -1) : sort === 'perf' ? perfRank(b) - perfRank(a) : b.activeDays - a.activeDays));
     return r;
   }, [q, f, tab, sort, state.favorites]);
 
@@ -77,7 +106,7 @@ export function Library() {
           <div className="txt">
             <h1 className="h-page">광고 라이브러리</h1>
             <p>광고 소재를 탐색하고 AI 분석을 요청하세요. 선택한 소재는 채팅으로 가져와 광고 세팅까지 이어갈 수 있어요.</p>
-            <span className="sample"><Info aria-hidden="true" />외부 광고의 성과는 공개되지 않아 표시하지 않아요</span>
+            <span className="sample"><Info aria-hidden="true" />자사 소재는 광고 계정의 실제 성과를, 외부 광고는 게재 기간과 변형 수로 본 반응 신호를 보여 줘요</span>
           </div>
         </div>
         <Tabs label="라이브러리 보기" value={tab} onChange={(t) => { setTab(t); setSel([]); }} tabs={[{ id: 'all', label: '전체 소재', count: CREATIVES.length }, { id: 'fav', label: '즐겨찾기', count: state.favorites.length }]} />
@@ -146,6 +175,7 @@ export function Library() {
                     <div className="ln"><MediaMark media={c.platform} />{c.platform} · {c.format}{c.source === 'own' && <span className="own">· 자사</span>}</div>
                     <div className="ln">등록 {fmtDate(c.registeredAt)}</div>
                   </div>
+                  <LibPerf c={c} />
                 </article>
               );
             })}
@@ -277,7 +307,14 @@ export function CreativePanel({ creativeId, tab: initTab }) {
                   <p className="t-cap c3" style={{ margin: '8px 0 0' }}>연결된 광고 계정 데이터 · {c.perf.period}</p>
                 </>
               ) : (
-                <Note tone="neutral" icon={Info}>외부 광고라 실제 성과 데이터를 확인할 수 없어요. 게재 기간과 변형 소재 수는 공개된 정보일 뿐 성과를 뜻하지 않아요.</Note>
+                <>
+                <div className="metrics">
+                  <div className="metric"><div className="k">반응 신호</div><div className="v">{signalOf(c).label}</div></div>
+                  <div className="metric"><div className="k">게재 기간</div><div className="v">{c.activeDays}일</div></div>
+                  <div className="metric"><div className="k">변형 소재</div><div className="v">{c.variants}개</div></div>
+                </div>
+                <Note tone="neutral" icon={Info} style={{ marginTop: 10 }}>외부 광고라 실제 성과 데이터는 확인할 수 없어요. 반응 신호는 게재 기간과 변형 소재 수로 본 공개 지표예요.</Note>
+                </>
               )}
             </div>
           </>
