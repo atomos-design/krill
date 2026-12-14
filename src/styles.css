@@ -4211,3 +4211,13 @@ button.dv-tick:focus-visible { outline: 2px solid var(--amber); outline-offset: 
 @keyframes drawerIn { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 .proj .pj-sum { padding: 2px 14px 0; }
 .proj .pj-block { padding: 0 14px; }
+
+/* 프로젝트 요약 카드 · 과업 플로우 미리보기 (그리드 카드와 같은 구성) */
+.fp { background: var(--group); border: 0; border-radius: 22px; padding: 6px; gap: 0; }
+.fp.is-ask { border: 0; box-shadow: inset 0 0 0 1.5px #f1d9a6; background: #fbf4e6; }
+.fp-prev { position: relative; }
+.fmini { position: relative; overflow: hidden; background-color: #fff; background-image: radial-gradient(#e6e6e1 1px, transparent 1.2px); background-size: 14px 14px; pointer-events: none; }
+.fmini .fn, .fmini .fm, .fmini .ff, .fmini .fg { cursor: default; transition: none; }
+.fp-prev:hover .fmini { background-color: #fcfcfb; }
+.fp-b { padding: 10px 10px 6px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.fp .wkd-bar { flex: none; height: 6px; width: 100%; }

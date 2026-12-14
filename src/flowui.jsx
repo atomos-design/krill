@@ -28,7 +28,7 @@ const NEW_MS = 3 * 60 * 1000;
 const whenOf = (at) => (at ? `${fmtDate(at.slice(0, 10)).slice(5)} ${fmtTime(at)}` : '—');
 
 // 노드 한 줄 진행 정보
-function nodeLine(g, j, sum) {
+function nodeLine(g, j) {
   const st = nodeSt(j);
   if (st === 'running') return j.status === 'user_control' ? '직접 제어 중' : `${Math.min(j.step + 1, j.stepsN || 1)}/${j.stepsN || 1}단계 · ${j.action || '진행 중'}`;
   if (st === 'paused' || st === 'failed' || st === 'ask') {
@@ -605,6 +605,66 @@ export function FlowArea({ pid, workId, agentF, statusKey }) {
   );
 }
 
+// ---------- 과업 플로우 미리보기 (요약 카드) ----------
+// 그리드 카드의 화면 미리보기처럼, 실제 플로우를 축소해서 지금 진행 위치를 보여 줘요 (누를 수 없는 미리보기)
+function MiniNode({ j, g, style }) {
+  const st = nodeSt(j);
+  return (
+    <div className={`fn fn-${st}`} style={{ ...agentVars(j.agent), ...style }} aria-hidden="true">
+      <span className="fn-h"><AgentAvatar id={j.agent} size={22} /><b className="fn-ag">{an(j.agent)}</b><span className={`fn-st fst-${st}`}><NodeStIcon st={st} />{NODE_ST[st].label}</span></span>
+      <b className="fn-t">{j.title}</b>
+      <span className="fn-m">{nodeLine(g, j)}</span>
+    </div>
+  );
+}
+function FlowMini({ g, jobs, startId, finalInfo }) {
+  const L = useMemo(() => layout(g, jobs, false), [g, jobs]);
+  const ref = useRef(null);
+  const [w, setW] = useState(360);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setW(el.clientWidth || 360));
+    ro.observe(el);
+    setW(el.clientWidth || 360);
+    return () => ro.disconnect();
+  }, []);
+  const h = Math.round(w * 0.56);
+  const fitK = Math.min((w - 24) / L.width, (h - 24) / L.height);
+  let k; let x; let y;
+  if (fitK >= 0.3) { k = Math.min(fitK, 0.6); x = (w - L.width * k) / 2; y = (h - L.height * k) / 2; } else {
+    // 전체가 너무 작아지면 지금 진행 위치(대기 원인 · 실행 중 과업)를 중심으로 보여 줘요
+    k = 0.34;
+    const p = L.pos[startId] || L.pos.group || L.pos.master;
+    const clamp = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)));
+    x = clamp(w / 2 - (p.x + W / 2) * k, w - L.width * k - 12, 12);
+    y = clamp(h / 2 - (p.y + H / 2) * k, h - L.height * k - 12, 12);
+  }
+  const hard = new Set(jobs.filter((j) => { const r = rootBlocker(g, j.id); return r && r.id !== j.id && ['paused', 'failed', 'ask'].includes(nodeSt(r)); }).map((j) => j.id));
+  const pt = (id, side) => { const p = L.pos[id]; return p ? { x: p.x + (side === 'out' ? W : 0), y: p.y + H / 2 } : null; };
+  return (
+    <div className="fmini" ref={ref} style={{ height: h }}>
+      <div className="fc-layer" style={{ transform: `translate(${x}px, ${y}px) scale(${k})`, width: L.width, height: L.height }}>
+        <svg className="fc-svg" width={L.width} height={L.height} aria-hidden="true">
+          {L.edges.map((e) => {
+            const a = pt(e.a, 'out'); const b = pt(e.b, 'in');
+            if (!a || !b) return null;
+            const dx = Math.max(36, (b.x - a.x) / 2);
+            return <g key={e.key} className={`fe fe-${edgeCls(g, e, hard)}`}><path d={`M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`} className="fe-line" /></g>;
+          })}
+        </svg>
+        {Object.values(L.pos).map(({ x: px, y: py, it }) => {
+          const style = { left: px, top: py, width: W, height: H };
+          if (it.type === 'master') return <div key="m" className="fm" style={{ ...style, ...agentVars('master') }} aria-hidden="true"><span className="fn-h"><AgentAvatar id="master" size={22} /><b className="fn-ag">KRILL</b><span className="fn-st fst-done"><CircleCheck className="fst-i fst-done" aria-hidden="true" />계획 완료</span></span><b className="fn-t">업무 계획 수립</b><span className="fn-m">과업 {jobs.length}개 배정</span></div>;
+          if (it.type === 'final') return <div key="f" className={`ff ${finalInfo.done ? 'is-done' : ''}`} style={style} aria-hidden="true"><span className="fn-h"><Flag aria-hidden="true" /><b className="fn-ag">최종 업무 결과</b></span><b className="fn-t">{finalInfo.title}</b><span className="fn-m">{finalInfo.sub}</span></div>;
+          if (it.type === 'group') return <div key="g" className="fg" style={style} aria-hidden="true"><span className="fn-h"><span className="fg-ags">{[...new Set(it.jobs.map((j) => j.agent))].map((a) => <AgentAvatar key={a} id={a} size={20} />)}</span><span className="fn-st fst-done"><CircleCheck className="fst-i fst-done" aria-hidden="true" />완료 {it.jobs.length}개</span></span><b className="fn-t">초기 정보 수집 및 분석</b><span className="fn-m">{[...new Set(it.jobs.map((j) => an(j.agent)))].join(' · ')}</span></div>;
+          return <MiniNode key={it.id} j={it.j} g={g} style={style} />;
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ---------- 전체 프로젝트 요약 ----------
 export function FlowProjects({ projects, onOpen }) {
   const { state } = useStore();
@@ -621,8 +681,15 @@ export function FlowProjects({ projects, onOpen }) {
         const np = p.productId && productById(p.productId);
         const ask = sum.ask + sum.failed > 0;
         const others = worksOfProject(state, p.id).length - 1;
+        const live = sum.runJobs.length > 0;
+        const start = top?.job.id || sum.runJobs[0]?.id || jobs.find((j) => !['done', 'cancelled', 'skipped'].includes(nodeSt(j)))?.id || null;
         return (
-          <article key={p.id} className={`fp ${ask ? 'is-ask' : ''}`}>
+          <article key={p.id} className={`fp ${ask ? 'is-ask' : ''} ${top ? 'is-block' : ''}`}>
+            <button type="button" className="jc-prev fp-prev" onClick={() => onOpen(p.id, w?.id)} aria-label={`${w?.title || p.title} 과업 플로우 보기`}>
+              <FlowMini g={g} jobs={jobs} startId={start} finalInfo={finalOf(state, p, sum, w)} />
+              <span className={`jc-mode m-${live ? 'live' : 'snapshot'}`}>{live && <i aria-hidden="true" />}{live ? 'Live' : '스냅샷'}</span>
+            </button>
+            <div className="fp-b">
             <span className="t-cap c3">{wsById(p.wsId)?.name || p.brand}{np ? ` · ${np.name}` : ''}</span>
             <b className="fp-t">{w?.title || p.title}</b>
             <span className="t-cap c3">{p.title}{others > 0 ? ` · 상위 업무 ${others + 1}개` : ''}</span>
@@ -632,6 +699,7 @@ export function FlowProjects({ projects, onOpen }) {
             {top && <p className={`fp-block ${waitInfo(top.job)?.mode === 'user' ? 'is-user' : ''}`}><NodeStIcon st={nodeSt(top.job)} />{an(top.job.agent)} {top.job.title} · {waitInfo(top.job)?.type || NODE_ST[nodeSt(top.job)].label}{top.affected.length ? ` · 후속 ${top.affected.length}개 대기` : ''}</p>}
             <span className="fs-chain">{sum.chain.map((s, i) => <span key={s} className={s === sum.stage ? 'is-on' : ''}>{i > 0 && <ArrowRight aria-hidden="true" />}{s}</span>)}</span>
             <Button size="sm" variant={ask ? 'primary' : 'secondary'} icon={ListChecks} onClick={() => onOpen(p.id, w?.id)}>과업 플로우 보기</Button>
+            </div>
           </article>
         );
       })}
