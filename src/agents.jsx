@@ -20,6 +20,7 @@ import { PLUGIN_BY, JOB_PLUGINS, PERM_META, usableConn, canUse } from './plugins
 import { PluginMark } from './pluginsui.jsx';
 import { ScoutIcon, oppKind, OPP_KIND } from './scouticons.jsx';
 import { jobCredit, fmtCr, available as creditAvail } from './billing.js';
+import { workOfJob } from './works.js';
 
 export const PROJECT_PROMPT = '비타C 토너 패드 신제품 광고 소재 5개 만들고 광고 세팅까지 준비해 줘';
 
@@ -1389,8 +1390,14 @@ function JobDetail({ j }) {
   const deps = j.deps.map((x) => state.jobs[x]).filter(Boolean);
   const canLive = TOOLS[j.tool]?.live;
   const st = JOB_STATUS[j.status];
+  const wk = workOfJob(state, j.id);
   return (
     <div className={`wd ag-${j.agent}`} style={agentVars(j.agent)}>
+      {wk && (
+        <button type="button" className="wd-parent" onClick={() => actions.openWorkItem(wk.id, wk.startMsgId)}>
+          <ListChecks aria-hidden="true" /><span className="c3">상위 업무</span><b className="ellipsis">{wk.title}</b><ChevronRight aria-hidden="true" />
+        </button>
+      )}
       <div className="wd-top">
         <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => actions.openWork({ projectId: j.projectId, jobId: null })}>전체 업무</Button>
         <AgentAvatar id={j.agent} size={36} />

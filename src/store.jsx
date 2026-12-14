@@ -122,7 +122,7 @@ function demoData() {
 
 // 대화와 업무는 이 브라우저에 저장해서 다시 열어도 같은 스레드가 이어져요
 const LS_STATE = 'abloo-thread-v1';
-const SAVED_KEYS = ['conversations', 'tasks', 'drafts', 'runs', 'campaigns', 'executions', 'platforms', 'favorites', 'settings', 'notifications', 'handoffs', 'memberPrefs', 'members', 'projects', 'jobs', 'opportunities', 'batches'];
+const SAVED_KEYS = ['conversations', 'tasks', 'drafts', 'runs', 'campaigns', 'executions', 'platforms', 'favorites', 'settings', 'notifications', 'handoffs', 'memberPrefs', 'members', 'projects', 'jobs', 'opportunities', 'batches', 'workMeta'];
 function loadSaved() {
   try {
     const v = JSON.parse(renameService(localStorage.getItem(LS_STATE) || 'null'));
@@ -2984,7 +2984,7 @@ async function projectFlow(convId, text) {
   const cost = extraN * SESSION_COST;
   const autoExtra = extraN > 0 && w.extraCost === 'auto' && w.extraUsed + cost <= w.extraCap;
   const pid = createProject(convId, np, budget, autoExtra ? plan.slots + extraN : undefined, { execMode, share });
-  ppatch(pid, (p) => { p.mode = w.mode; if (autoExtra) { p.boost = extraN; p.extraCost = cost; } });
+  ppatch(pid, (p) => { p.mode = w.mode; p.request = text; if (autoExtra) { p.boost = extraN; p.extraCost = cost; } });
   // 예상 크레딧을 산정해서 보여 주고, 보유량 안이면 바로 시작해요
   await postEstimate(convId, Object.values(S.projects[pid].jobs).map((id) => S.jobs[id]).filter(Boolean));
   if (autoExtra && ownerOf(convId) === 'u1') setPrefs({ extraUsed: w.extraUsed + cost });
@@ -4264,6 +4264,17 @@ export const G = {
       say(j.convId, { text: `'${j.title}' 업무를 중단해서 ${skipped.length ? `${skipped.map((x) => `'${x}'`).join(', ')}${josa(skipped[skipped.length - 1], '은', '는').slice(skipped[skipped.length - 1].length)} 시작하지 않았어요` : '프로젝트를 여기서 마쳤어요'}. 이미 끝난 작업과 결과물은 그대로 남아 있어요. 광고 계정에는 아무것도 만들지 않았어요.` });
     }
   },
+  // 최근 업무: 이름 변경 · 사이드바 상단 고정 · 보관 (보관은 사이드바에서 숨기기만 해요. 업무를 멈추거나 기록을 지우지 않아요)
+  workMeta(id, patch) {
+    set((s) => {
+      s.workMeta = s.workMeta || {};
+      const m = { ...(s.workMeta[id] || {}), ...patch };
+      if (patch.pinned) m.pinnedAt = nowIso();
+      if (patch.archived) { m.pinned = false; m.archivedAt = nowIso(); }
+      if ('name' in patch && !String(patch.name || '').trim()) delete m.name;
+      s.workMeta[id] = m;
+    });
+  },
   acceptOpportunity(oid, by = 'u1') {
     const o = S.opportunities[oid];
     if (!o || !['new', 'later'].includes(o.status)) return;
@@ -4351,7 +4362,7 @@ export const G = {
       const pl = emptyPlugins();
       savePlugins(pl);
       setPrefs({ startMode: 'new', startAt: nowIso() });
-      set((s) => { s.plug = pl; s.env = ENV_INIT(); s.platforms = PLATFORMS_EMPTY(); s.campaigns = []; s.projects = {}; s.jobs = {}; });
+      set((s) => { s.plug = pl; s.env = ENV_INIT(); s.platforms = PLATFORMS_EMPTY(); s.campaigns = []; s.projects = {}; s.jobs = {}; s.workMeta = {}; });
       applyScope();
       return;
     }

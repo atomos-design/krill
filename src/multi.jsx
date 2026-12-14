@@ -16,6 +16,7 @@ import { AGENTS, WORK_ORDER, agentVars, aiCreativesOf, CAMPAIGN_KINDS } from './
 import { AgentAvatar, ago, groupOf, countJobs, CountLine, PROJECT_STATUS, jobLine, projJobs } from './agents.jsx';
 import { Button, IconButton, StatusBadge, JOB_STATUS, CAMPAIGN_STATUS, Seg, Empty, Note, useBreakpoint, Dropdown, Modal } from './ui.jsx';
 import { isUrl } from './utils.js';
+import { workOfProject } from './works.js';
 import { CreativeArt } from './thumb.jsx';
 import { creativeById, OBJ_SHORT, objLabel } from './agent.js';
 import { won, fmtDate, fmtTime, josa } from './utils.js';
@@ -619,6 +620,7 @@ function ProjectDetail({ pr }) {
   const [d, of] = progressOf(state, pr);
   const liveBudget = cps.filter((x) => x.status === 'active').reduce((a, x) => a + (x.dailyBudget || 0), 0);
   const spent = liveBudget ? `집행 중 · 일 ${won(liveBudget)}` : '0원 · 켜진 캠페인이 없어요';
+  const pwk = workOfProject(state, pr.id);
   return (
     <div className="page projects" ref={ref}>
       <div className="page-in">
@@ -637,6 +639,7 @@ function ProjectDetail({ pr }) {
           {batch?.msgId && <Button variant="secondary" icon={MessageSquare} onClick={() => actions.openConv(pr.convId, { msgId: batch.msgId })}>대화에서 보기</Button>}
           {!batch && pr.progressMsgId && <Button variant="secondary" icon={MessageSquare} onClick={() => actions.openConv(pr.convId, { msgId: pr.progressMsgId })}>대화에서 보기</Button>}
           {ops && <Button variant="secondary" icon={MessageSquare} onClick={() => actions.newChat(`${pr.product} 캠페인 `)}>KRILL에게 요청</Button>}
+          {pwk && <Button variant="secondary" icon={ListChecks} onClick={() => actions.openWorkItem(pwk.id, pwk.startMsgId)}>업무 상세</Button>}
           <span className="grow" />
           {!ended && !ops && <Button variant="ghost" icon={CircleStop} onClick={() => actions.setModal({ type: 'stopProject', projectId: pr.id })}>프로젝트 중단</Button>}
         </div>

@@ -9,6 +9,7 @@ import { BpCtx, bpOf, Button, IconButton, Modal, Note, Dropdown, Tooltip, useBre
 import { Logo, LogoMark, Wordmark } from './brand.jsx';
 import { USER, TEAM } from './data.js';
 import { won, clone } from './utils.js';
+import { RecentWorks, WorkDetailPanel, WorksPanel } from './worksui.jsx';
 import { ChatView, TaskStrip, RecentTasks, NotificationsPanel, PickAccount, PickAttach, MoreMenu, ChoiceList, myNotis, handoffBrief, RichText, hasWork, WorkPrefsForm } from './chat.jsx';
 import { Dive, OnbGate, AiNameModal, StartPicker } from './onboarding.jsx';
 import { modeOf, normWork, workSummary, workErrors } from './autonomy.js';
@@ -105,6 +106,11 @@ function useInstance(id, initialBp, initialUser = 'u1') {
       back: () => upd({ route: 'chat', panel: null }),
       goList: () => upd({ route: 'chat', panel: null }),
       openPanel: (p) => upd({ panel: p }),
+      // 최근 업무: 업무가 시작된 대화 위치로 가고 오른쪽에 업무 상세를 열어요
+      openWorkItem: (workId, msgId, opts = {}) => { setModal(null); setToasts((t) => t.filter((x) => !x.noti)); upd((u) => ({ route: 'chat', navOpen: false, panel: { type: 'workItem', workId, from: u.panel?.type === 'works' ? 'works' : u.panel?.from === 'works' && opts.keepFocus ? 'works' : null }, ...(msgId ? { focusMsg: { id: msgId, n: Date.now() } } : {}) })); },
+      openWorks: () => upd({ panel: { type: 'works' }, navOpen: false }),
+      // 패널은 두고 대화의 메시지로 이동해요 (태블릿 · 모바일은 패널이 대화를 가려서 닫아요)
+      openConvKeep: (msgId) => upd({ route: 'chat', navOpen: false, ...(bpRef.current !== 'desktop' ? { panel: null } : {}), focusMsg: msgId ? { id: msgId, n: Date.now() } : null }),
       closePanel: () => upd({ panel: null }),
       toggleSidebar: () => upd((u) => ({ sidebarCollapsed: !u.sidebarCollapsed })),
       setNavOpen: (v) => upd({ navOpen: v }),
@@ -275,14 +281,8 @@ function Sidebar() {
         ))}
       </nav>
       <div className="sb-scroll">
-        {hasWork(state) && (
-          <>
-            <div className="sb-sec">진행 중인 업무</div>
-            <div style={{ padding: '0 8px' }}><TaskStrip compact /></div>
-          </>
-        )}
         <div className="sb-sec">최근 업무</div>
-        <div style={{ padding: '0 8px' }}><RecentTasks /></div>
+        <div style={{ padding: '0 8px' }}><RecentWorks /></div>
       </div>
       <div className="sb-util" role="group" aria-label="도구">
         <button className="util" aria-current={state.route === 'workspaces' ? 'page' : undefined} onClick={() => actions.nav('workspaces')}><Store aria-hidden="true" />업체 및 제품</button>
@@ -421,13 +421,9 @@ function MobileMenu() {
           </button>
         ))}
       </div>
-      {hasWork(state) && (
-        <>
-          <hr className="mm-div" />
-          <div className="mm-sec">진행 중인 업무</div>
-          <div className="mm-tasks"><TaskStrip compact /></div>
-        </>
-      )}
+      <hr className="mm-div" />
+      <div className="mm-sec">최근 업무</div>
+      <div className="mm-tasks"><RecentWorks onPick={close} /></div>
       <span className="grow" />
       <button type="button" className="mm-foot" aria-expanded={setOpen} aria-controls="mm-settings" aria-label={`설정 · ${me.name}`} onClick={() => setSetOpen((v) => !v)}>
         <span className="avatar" style={{ background: me.color }}>{me.initials}</span>
@@ -472,10 +468,12 @@ function Panel() {
   if (p.type === 'notifications') body = <NotificationsPanel />;
   if (p.type === 'agentWork') body = <AgentWorkPanel />;
   if (p.type === 'plugin') body = <PluginPanel pluginId={p.pluginId} />;
+  if (p.type === 'workItem') body = <WorkDetailPanel workId={p.workId} />;
+  if (p.type === 'works') body = <WorksPanel />;
   return (
     <>
       {bp === 'tablet' && <div className="scrim" onClick={actions.closePanel} aria-hidden="true" />}
-      <aside className={`panel ${bp !== 'desktop' ? 'is-overlay' : ''}`} aria-label="상세 패널" key={`${p.type}-${p.draftId || p.runId || p.creativeId || p.campaignId || p.execId || p.convId || p.pluginId || ''}`}>{body}</aside>
+      <aside className={`panel ${bp !== 'desktop' ? 'is-overlay' : ''}`} aria-label="상세 패널" key={`${p.type}-${p.draftId || p.runId || p.creativeId || p.campaignId || p.execId || p.convId || p.pluginId || p.workId || ''}`}>{body}</aside>
     </>
   );
 }
