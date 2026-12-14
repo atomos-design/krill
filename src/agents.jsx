@@ -1574,6 +1574,7 @@ export function WorkMonitor() {
   return (
     <div className="page work" ref={pageRef}>
       <div className="page-in">
+        {pid !== 'all' && <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => actions.openWork({ projectId: null, workId: null, batchId: null })} className="wk-back">전체 프로젝트</Button>}
         <div className="page-head">
           <div className="txt">
             <h1 className="h-page">에이전트 업무</h1>
