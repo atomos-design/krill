@@ -1571,11 +1571,9 @@ export function WorkMonitor() {
   const list = allJobs.filter(FIL[filter]).filter((j) => agent === 'all' || j.agent === agent)
     .sort((a, b) => { const r = (x) => ['running', 'ask', 'waiting', 'done', 'ended'].indexOf(groupOf(x.status)); return r(a) - r(b) || (a.updatedAt < b.updatedAt ? 1 : -1); });
   const agents = WORK_ORDER.filter((a) => allJobs.some((j) => j.agent === a));
-  const back = () => (batch?.msgId ? actions.openConv(batch.convId, { msgId: batch.msgId }) : pr?.progressMsgId ? actions.openConv(pr.convId, { msgId: pr.progressMsgId }) : pr?.batchId && state.batches?.[pr.batchId]?.msgId ? actions.openConv(pr.convId, { msgId: state.batches[pr.batchId].msgId }) : actions.goChat());
   return (
     <div className="page work" ref={pageRef}>
       <div className="page-in">
-        <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={back} className="wk-back">대화로 돌아가기</Button>
         <div className="page-head">
           <div className="txt">
             <h1 className="h-page">에이전트 업무</h1>
