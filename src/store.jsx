@@ -188,12 +188,13 @@ function persist() {
 function init(mode) {
   const prefs = loadPrefs();
   const env = envFor(prefs);
+  // 보이는 업체 · 제품 범위를 먼저 맞춰요 (처음 사용자 → 숙련된 사용자로 바꿀 때 예시 데이터가 전체 목록을 써야 해요)
+  setScope(prefs.startMode === 'new' && !env.legacy ? { ws: env.ws, products: env.products } : null);
   let base;
   if (mode === 'demo') base = demoData();
   else if (mode === 'fresh' || !prefs.onbDone) base = freshData(!!env.legacy);
   else { const saved = loadSaved(); base = saved ? normalize(saved, { fixedAccounts: prefs.startMode === 'new' && !env.legacy }) : demoData(); }
   // 플러그인 연결은 대화를 비워도 그대로 남아요 (이 브라우저에 따로 저장)
-  setScope(prefs.startMode === 'new' && !env.legacy ? { ws: env.ws, products: env.products } : null);
   return { ...base, prefs, viewers: {}, typing: {}, plug: loadPlugins(), bill: loadBilling(prefs), routine: loadRoutine(), brief: loadBriefs(), perf: loadPerf(), env };
 }
 // 업무 환경 설정 상태: 처음 사용하는 사용자만 대화로 준비해요. 숙련된 사용자 · 예전에 쓰던 사용자는 이미 준비된 상태예요.
