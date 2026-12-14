@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import {
   SquarePen, MessageSquare, LayoutGrid, Megaphone, ListChecks, Link2, Bell, Settings, PanelLeftClose, PanelLeftOpen, RotateCcw, Info, Pause,
   Menu, MessageSquareMore, PenLine, LogOut, ListTodo, MonitorPlay, FolderKanban, Store, CircleAlert, CircleCheck, TriangleAlert, CircleX, Monitor, Tablet, Smartphone, Maximize2, X, Ban, Trash2, ChevronLeft, SlidersHorizontal, Lock, PlayCircle, Forward, ShieldCheck, Pencil, Undo2, UserRound, Eye, Users, UserPlus, Clock, Puzzle, CreditCard,
-  AlarmClock, Sparkles,
+  AlarmClock, Sparkles, ChartNoAxesCombined,
 } from 'lucide-react';
 import { G, InstCtx, store, useStore, MAIN, threadOf, memberOf, nameOf, prefOf, canAct, targetTitle, projectOfCampaignId } from './store.jsx';
 import { BpCtx, bpOf, Button, IconButton, Modal, Note, Dropdown, Tooltip, useBreakpoint, Seg, Decision } from './ui.jsx';
@@ -23,6 +23,7 @@ import { PLANS, DEFAULT_PLAN } from './team.js';
 import { PluginsPage, PluginPanel, PluginConnectModal, PluginDisconnectModal } from './pluginsui.jsx';
 import { PLUGINS, connsOf } from './plugins.js';
 import { RoutinePage, RoutineTests } from './briefui.jsx';
+import { PerfPage, PerfTests } from './perfui.jsx';
 import { briefUnread } from './store.jsx';
 import { BillingPage, PlanChangeModal, CreditChargeModal, PayMethodModal, ReceiptModal, CancelSubModal, PlanBrief } from './billingui.jsx';
 const plugOn = (s) => PLUGINS.filter((p) => connsOf(s.plug, p.id).length).length;
@@ -30,8 +31,9 @@ const plugOn = (s) => PLUGINS.filter((p) => connsOf(s.plug, p.id).length).length
 const NAV = [
   { id: 'chat', label: '채팅', icon: MessageSquare, bnav: true },
   { id: 'projects', label: '프로젝트', icon: FolderKanban, bnav: true },
-  { id: 'work', label: '에이전트 업무', short: '에이전트', icon: MonitorPlay, bnav: true },
   { id: 'library', label: '광고 라이브러리', short: '라이브러리', icon: LayoutGrid, bnav: true },
+  { id: 'perf', label: '성과 관리', short: '성과', icon: ChartNoAxesCombined, bnav: true },
+  { id: 'work', label: '에이전트 업무', short: '에이전트', icon: MonitorPlay, bnav: true },
 ];
 const liveJobs = (s) => Object.values(s.jobs || {}).filter((j) => j.convId === threadOf(s.userId) && ['running', 'reviewing', 'user_control'].includes(j.status)).length;
 
@@ -78,6 +80,7 @@ function useInstance(id, initialBp, initialUser = 'u1') {
       // 플랜 및 사용량 (설정) — tab: 내 플랜 · 사용량 · 크레딧 관리 · 결제 관리, view: 'compare'면 플랜 비교
       openBilling: ({ tab, view } = {}) => { setModal(null); upd((u) => ({ route: 'billing', panel: null, navOpen: false, billTab: tab || u.billTab || 'plan', billView: view === undefined ? null : view })); },
       openRoutine: ({ tab, briefId, focus } = {}) => { setModal(null); upd((u) => ({ route: 'routine', panel: null, navOpen: false, routineTab: tab || u.routineTab || 'settings', briefId: briefId === undefined ? u.briefId : briefId, briefFocus: focus || null })); },
+      openPerf: ({ tab, detail, filter } = {}) => { setModal(null); upd((u) => ({ route: 'perf', panel: null, navOpen: false, perfTab: tab || u.perfTab || 'overview', perfDetail: detail === undefined ? u.perfDetail : detail, ...(filter ? { perfF: filter, perfFn: Date.now() } : {}) })); },
       openPlugin: (pluginId) => { setModal(null); upd({ route: 'plugins', navOpen: false, panel: { type: 'plugin', pluginId } }); },
       setProjFmt: (fmt) => { try { localStorage.setItem('krill-proj-fmt', fmt); } catch (e) { /* noop */ } upd({ projFmt: fmt }); },
       openProject: (projectId) => { setModal(null); setToasts((t) => t.filter((x) => !x.noti)); upd({ route: 'projects', panel: null, navOpen: false, projectId: projectId || null }); },
@@ -523,6 +526,7 @@ function SettingsModal() {
             ))}
           </div>
           <RoutineTests />
+          <PerfTests />
           <label className="check" style={{ marginTop: 16 }}><input type="checkbox" checked={s.libraryError} onChange={(e) => actions.setSettings({ libraryError: e.target.checked })} />광고 소재 탐색 · 라이브러리 오류 상태로 보기</label>
         </section>
         <section>
@@ -784,8 +788,9 @@ function Shell() {
   else if (r === 'plugins') screen = <PluginsPage />;
   else if (r === 'billing') screen = <BillingPage />;
   else if (r === 'routine') screen = <RoutinePage />;
+  else if (r === 'perf') screen = <PerfPage />;
   else screen = <Accounts />;
-  const showBottom = bp === 'mobile' && ['chat', 'projects', 'work', 'library', 'workspaces', 'plugins', 'billing', 'routine'].includes(r) && !(r === 'work' && state.workJob);
+  const showBottom = bp === 'mobile' && ['chat', 'projects', 'work', 'library', 'workspaces', 'plugins', 'billing', 'routine', 'perf'].includes(r) && !(r === 'work' && state.workJob);
   const mobileBar = bp === 'mobile' && r !== 'chat';
   return (
     <div className={`ab-app bp-${bp} ${bp === 'mobile' && state.navOpen ? 'menu-open' : ''}`} ref={rootRef} onKeyDown={(e) => { if (e.key === 'Escape' && state.panel && !document.querySelector('.overlay,.sheet,.fullscreen')) actions.closePanel(); }}>

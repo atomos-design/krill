@@ -7,6 +7,7 @@ import { CREDIT_COST, available, planDef } from './billing.js';
 import { usableConn, canUse } from './plugins.js';
 import { briefPlan, toMin, hmOf, dayKeyAdd, zoned } from './routine.js';
 import { uid, pad, josa } from './utils.js';
+import { wsDay, hasHistory, creativePerf, rangeOf } from './perf.js';
 
 const LIVE = ['running', 'reviewing', 'user_control'];
 const END = ['done', 'partial', 'failed', 'stopped'];
@@ -72,7 +73,7 @@ function taskCandidates(S, wsIds, dateKey, deep) {
   for (const wsId of wsIds) {
     const ws = wsById(wsId);
     const prods = PRODUCTS.filter((p) => p.ws === wsId);
-    const own = CREATIVES.filter((c) => c.source === 'own' && brandOfCreative(c) === wsId && c.perf);
+    const own = hasHistory(S) ? CREATIVES.filter((c) => c.source === 'own' && brandOfCreative(c) === wsId && c.perf) : [];
     const tired = own.find((c) => c.activeDays >= 30);
     if (tired) add({ sig: `improve|${tired.id}`, type: 'improve', key: 'draft', agent: 'bloom', wsId, productId: prods[0]?.id || null, title: `'${tired.title}' 소재 개선안 만들기`, reason: `${tired.activeDays}일째 같은 소재가 노출되고 있어요. 최근 3일 CTR이 30일 평균(${tired.perf.ctr}%)보다 낮아지는 구간이에요.` });
     const best = own.slice().sort((a, b) => b.perf.roas - a.perf.roas)[0];
@@ -115,9 +116,9 @@ function buildInsights(S, wsIds, dateKey, plan, collectedAt, prevBriefs, tasks) 
   const push = (x) => list.push({ id: uid('in'), collectedAt, fresh: !seen.has(x.key), ...x });
   for (const wsId of wsIds) {
     const ws = wsById(wsId);
-    const own = CREATIVES.filter((c) => c.source === 'own' && brandOfCreative(c) === wsId && c.perf);
+    const own = hasHistory(S) ? CREATIVES.filter((c) => c.source === 'own' && brandOfCreative(c) === wsId && c.perf) : [];
     const best = own.slice().sort((a, b) => b.perf.roas - a.perf.roas)[0];
-    if (best) push({ key: `win_${best.id}`, type: 'win', wsId, title: `${ws.name} 위닝 소재는 '${best.title}'`, body: `${best.format}(${best.ratio}) 소재예요. ${(best.analysis?.summary || '').split(/(?<=요\.)\s/)[0] || '같은 업체 소재 중 가장 높은 효율을 내고 있어요.'}`, evidence: `${best.perf.period} · ROAS ${best.perf.roas}% · CTR ${best.perf.ctr}% · 구매 ${best.perf.purchases.toLocaleString('ko-KR')}건`, source: { label: `광고 계정 데이터 · ${best.brand}`, kind: 'creative', id: best.id }, howTo: `같은 훅('${(best.hook || []).join(' ')}')을 유지하고 장면 순서만 바꾼 베리에이션으로 신규 고객 캠페인을 넓혀 보세요.`, follow: taskFor('variation', wsId)?.id || null });
+    if (best) push({ key: `win_${best.id}`, type: 'win', wsId, title: `${ws.name} 위닝 소재는 '${best.title}'`, body: `${best.format}(${best.ratio}) 소재예요. ${(best.analysis?.summary || '').split(/(?<=요\.)\s/)[0] || '같은 업체 소재 중 가장 높은 효율을 내고 있어요.'}`, evidence: (() => { const cp = creativePerf(S, best.id, rangeOf('30')); return cp && cp.cur.spend ? `최근 30일 · ROAS ${Math.round(cp.cur.roas)}% · CTR ${cp.cur.ctr.toFixed(1)}% · 구매 ${cp.cur.purchases.toLocaleString('ko-KR')}건` : `${best.perf.period} · ROAS ${best.perf.roas}%`; })(), source: { label: `광고 계정 데이터 · ${best.brand}`, kind: 'creative', id: best.id }, howTo: `같은 훅('${(best.hook || []).join(' ')}')을 유지하고 장면 순서만 바꾼 베리에이션으로 신규 고객 캠페인을 넓혀 보세요.`, follow: taskFor('variation', wsId)?.id || null });
     const comp = CREATIVES.filter((c) => c.source === 'external' && c.category === ws.cat).sort((a, b) => (a.registeredAt < b.registeredAt ? 1 : -1));
     if (comp.length) {
       const c = comp[0];
@@ -208,24 +209,26 @@ export function makeBrief(S, { kind, routine, store, planId, now = new Date(), m
   const wsIds = targetWs(routine, planId);
   const wsList = wsIds.map(wsById);
   const tick = store.perfTick || 0;
+  const dp = (w, k, frac = 1) => wsDay(S, w.id, k, frac);
   const prev = store.items || [];
   const at = `${localKey}T${hmOf(now.getHours() * 60 + now.getMinutes())}:${pad(now.getSeconds())}`;
   const prepAt = `${localKey}T${hmOf(Math.max(0, now.getHours() * 60 + now.getMinutes() - 20))}:00`;
   const base = {
     id: uid('br'), kind, dateKey, at, tz: routine.tz, userId: 'u1', wsIds, plan: planId, manual, read: false,
     prep: prepOf(S, kind, wsIds), delivery: { channels: ['chat'], status: 'delivered' },
+    noData: !hasHistory(S) && !wsList.some((w) => dp(w, dayKeyAdd(localKey, -1)).spend || dp(w, localKey).spend),
   };
   if (kind === 'morning') {
     const y = dayKeyAdd(localKey, -1);
     const per = wsList.map((w) => {
-      const cur = sumPerf([dayPerf(w, y, tick)]);
-      const d1 = sumPerf([dayPerf(w, dayKeyAdd(localKey, -2), tick)]);
-      const d7 = avgPerf(Array.from({ length: 7 }, (_, i) => dayPerf(w, dayKeyAdd(localKey, -2 - i), tick)));
+      const cur = sumPerf([dp(w, y)]);
+      const d1 = sumPerf([dp(w, dayKeyAdd(localKey, -2))]);
+      const d7 = avgPerf(Array.from({ length: 7 }, (_, i) => dp(w, dayKeyAdd(localKey, -2 - i))));
       return { wsId: w.id, name: w.name, ...cur, d1: deltaOf(cur, d1), d7: deltaOf(cur, { ...d7, roas: d7.roas, cpa: d7.cpa }) };
     });
     const tot = sumPerf(per);
-    const tot1 = sumPerf(wsList.map((w) => dayPerf(w, dayKeyAdd(localKey, -2), tick)));
-    const tot7 = avgPerf(wsList.flatMap((w) => Array.from({ length: 7 }, (_, i) => dayPerf(w, dayKeyAdd(localKey, -2 - i), tick))));
+    const tot1 = sumPerf(wsList.map((w) => dp(w, dayKeyAdd(localKey, -2))));
+    const tot7 = avgPerf(wsList.flatMap((w) => Array.from({ length: 7 }, (_, i) => dp(w, dayKeyAdd(localKey, -2 - i)))));
     const movers = (S.campaigns || []).filter((c) => c.status === 'active' && wsIds.includes(wsOfCampaign(S, c))).map((c) => ({ campaignId: c.id, name: c.name, ws: wsById(wsOfCampaign(S, c))?.name || '', change: Math.round((rnd(`${c.id}|${y}|${tick}`) - 0.45) * 60) })).filter((m) => Math.abs(m.change) >= 8).sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 4);
     const tasks = pickTasks(S, wsIds, dateKey, plan, prev);
     const insights = buildInsights(S, wsIds, dateKey, plan, prepAt, prev, tasks);
@@ -241,15 +244,15 @@ export function makeBrief(S, { kind, routine, store, planId, now = new Date(), m
   // 퇴근 브리핑: 오늘 0시부터 지금까지, 전일은 같은 시간대만 비교해요
   const frac = Math.max(0.2, Math.min(1, (now.getHours() * 60 + now.getMinutes()) / 1440));
   const per = wsList.map((w) => {
-    const cur = sumPerf([dayPerf(w, localKey, tick, frac)]);
-    const prevD = sumPerf([dayPerf(w, dayKeyAdd(localKey, -1), tick, frac)]);
+    const cur = sumPerf([dp(w, localKey, frac)]);
+    const prevD = sumPerf([dp(w, dayKeyAdd(localKey, -1), frac)]);
     return { wsId: w.id, name: w.name, ...cur, d1: deltaOf(cur, prevD) };
   });
   const tot = sumPerf(per);
-  const totPrev = sumPerf(wsList.map((w) => dayPerf(w, dayKeyAdd(localKey, -1), tick, frac)));
+  const totPrev = sumPerf(wsList.map((w) => dp(w, dayKeyAdd(localKey, -1), frac)));
   const trend = Array.from({ length: 7 }, (_, i) => {
     const k = dayKeyAdd(localKey, i - 6);
-    const t = sumPerf(wsList.map((w) => dayPerf(w, k, tick, i === 6 ? frac : 1)));
+    const t = sumPerf(wsList.map((w) => dp(w, k, i === 6 ? frac : 1)));
     return { day: `${Number(k.slice(5, 7))}/${Number(k.slice(8))}`, revenue: t.revenue, roas: t.roas, spend: t.spend, partial: i === 6 };
   });
   const delay = wsList.filter((w) => rnd(`${w.id}|${localKey}|delay|${tick}`) < 0.3).map((w) => ({ ws: w.name, note: 'Meta 성과 데이터가 1~2시간 늦게 들어오고 있어요. 늦게 들어온 성과는 다음 브리핑에 반영돼요.' }));

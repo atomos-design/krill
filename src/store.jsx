@@ -15,6 +15,7 @@ import { AGENTS, TOOLS, JOB_SCRIPTS, PLAN_ORDER, NEW_PRODUCTS, parseNewProduct, 
 import { PLAN_DEFS, planDef, planRank, CREDIT_PRICE, CREDIT_COST, CREDIT_TASK, jobCredit, fmtCr, available, baseLeft, reservedSum, holding, monthKey, freshBilling, loadBilling, saveBilling, clearBilling, upgradeQuote, addMonth, renewText, BUY_MIN, BUY_MAX } from './billing.js';
 import { loadRoutine, saveRoutine, loadBriefs, saveBriefs, clearRoutine, isOffHours, dueBriefs, zoned, routineErrors, briefPlan, CHANNELS, ROUTINE_DEFAULT, localTz, dayKeyAdd } from './routine.js';
 import { makeBrief } from './brief.js';
+import { loadPerf, savePerf, clearPerf, madeCreatives, keyOf, perfCampaigns, creativePerf, rangeOf, STATUS as PERF_STATUS } from './perf.js';
 import { PLUGINS, PLUGIN_BY, JOB_PLUGINS, PERM_META, usableConn, canUse, loadPlugins, savePlugins, mockAccount, pluginByText, scopeLabel, PLUGIN_TRANSPORT, pj, connsOf } from './plugins.js';
 
 // MY OCEAN은 제거했어요. 예전에 저장된 기록만 정리해요.
@@ -32,7 +33,7 @@ function loadPrefs() {
         authed: v.authed ?? !!v.onbDone, authEmail: v.authEmail || '', authProvider: v.authProvider || null,
         onbStep: ONB_STEPS.includes(v.onbStep) ? v.onbStep : null, aiName: typeof v.aiName === 'string' ? v.aiName : '',
         teamSeen: v.teamSeen || null, policyVersion: v.policyVersion || null, policyAt: v.policyAt || null,
-        onbPending: v.onbPending || null, startMode: v.startMode || null,
+        onbPending: v.onbPending || null, startMode: v.startMode || null, startAt: v.startAt || null,
       };
       setMasterName(p.aiName);
       return p;
@@ -181,7 +182,7 @@ function init(mode) {
   else if (mode === 'fresh' || !prefs.onbDone) base = freshData();
   else { const saved = loadSaved(); base = saved ? normalize(saved) : demoData(); }
   // 플러그인 연결은 대화를 비워도 그대로 남아요 (이 브라우저에 따로 저장)
-  return { ...base, prefs, viewers: {}, typing: {}, plug: loadPlugins(), bill: loadBilling(prefs), routine: loadRoutine(), brief: loadBriefs() };
+  return { ...base, prefs, viewers: {}, typing: {}, plug: loadPlugins(), bill: loadBilling(prefs), routine: loadRoutine(), brief: loadBriefs(), perf: loadPerf() };
 }
 
 // 서비스 이름이 ABLOO → KRILL로 바뀌었어요. 저장된 대화 · 업무 기록의 이름도 받침에 맞게 바꿔 불러와요.
@@ -1573,6 +1574,24 @@ async function creditTaskFlow(convId, text, key) {
   await postEstimate(convId, [j], { force: true });
   addMsg(convId, { from: 'abloo', type: 'jobdone', jobId: j.id });
   scheduleAll();
+}
+
+
+// ---------- 성과 관리 ----------
+const perfSet = (fn) => { set((s) => { s.perf = s.perf || loadPerf(); fn(s.perf, s); }); savePerf(S.perf); };
+setTimeout(() => { try { madeCreatives(S); } catch (e) { /* noop */ } }, 0);
+// 성과 개선 · 소재 제작 업무를 담당 에이전트에게 배정해요 (브리핑 추천 업무와 같은 방식)
+function createTaskJob(t, by = 'u1', label = '성과 관리') {
+  const np = t.productId ? productById(t.productId) : null;
+  let pid = null;
+  if (np) pid = ensureProjectFor(np, MAIN);
+  else { const ws = wsById(t.wsId) || WORKSPACES[0]; set((s) => { pid = opsProjectFor(s, { productId: null, wsId: ws.id, accountId: ws.defaultAccount, convId: MAIN, createdAt: nowIso() }).id; }); }
+  const pr = S.projects[pid];
+  const j = makeJob({ convId: MAIN, projectId: pid, key: t.key, title: t.title, params: t.params || null, P: pr?.params || {}, ord: 72, agent: t.agent });
+  j.perfTask = t.sig || null;
+  jlog(j, `${label} · ${nameOf(by)}님이 맡김`, 'user');
+  set((s) => { s.jobs[j.id] = j; s.projects[pid].jobs[`perf_${j.id}`] = j.id; });
+  return j;
 }
 
 // ---------- 업무 루틴 · 일일 브리핑 ----------
@@ -3280,7 +3299,7 @@ export const G = {
     persist();
     return MAIN;
   },
-  restartOnboarding() { waiters.clear(); try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ } clearBilling(); clearRoutine(); setPrefs({ introDone: false, onbDone: false, authed: false, startMode: null, onbPending: null, onbStep: null }); S = init('fresh'); S.bill = freshBilling('free'); saveBilling(S.bill); subs.forEach((f) => f()); },
+  restartOnboarding() { waiters.clear(); try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ } clearBilling(); clearRoutine(); clearPerf(); setPrefs({ introDone: false, onbDone: false, authed: false, startMode: null, onbPending: null, onbStep: null }); S = init('fresh'); S.bill = freshBilling('free'); saveBilling(S.bill); subs.forEach((f) => f()); },
   // 업무 진행 방식 · 확인 조건 바꾸기
   setWork(patch, uid = 'u1') {
     const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => ['mode', 'extraCost', 'extraCap', 'adSpend', 'spendCap', 'wsShares'].includes(k)));
@@ -3754,13 +3773,13 @@ export const G = {
   },
   // 시작 화면: 처음 사용하는 사용자는 심해 온보딩부터, 숙련된 사용자는 이미 쓰던 상태(지난 대화 · 진행 중인 프로젝트 · Pro 플랜 · 업무 루틴)로 시작해요
   startAs(mode) {
-    if (mode !== 'pro') { setPrefs({ startMode: 'new' }); return; }
+    if (mode !== 'pro') { setPrefs({ startMode: 'new', startAt: nowIso() }); return; }
     waiters.clear();
     try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ }
-    clearBilling(); clearRoutine();
+    clearBilling(); clearRoutine(); clearPerf();
     const at = nowIso();
     setPrefs({
-      startMode: 'pro', introDone: true, authed: true, authProvider: 'google', authEmail: 'seoyeon.lee@atomos.example.com', onbDone: true, onbStep: null, onbPending: null,
+      startMode: 'pro', startAt: nowIso(), introDone: true, authed: true, authProvider: 'google', authEmail: 'seoyeon.lee@atomos.example.com', onbDone: true, onbStep: null, onbPending: null,
       teamSeen: 'viewed', policyVersion: POLICY_VERSION, policyAt: at, plan: 'pro', ...normWork({ ...DEFAULT_WORK, mode: 'auto', extraCost: 'auto', extraCap: 50000, adSpend: 'ask' }),
     });
     const tz = localTz();
@@ -3780,6 +3799,55 @@ export const G = {
     subs.forEach((f) => f());
     persist();
     setTimeout(() => { try { briefTick(); } catch (e) { /* noop */ } }, 400);
+  },
+  // ---------- 성과 관리 ----------
+  delegateTask(t, { by = 'u1', label = '성과 관리', quiet = false } = {}) {
+    if (Object.values(S.jobs || {}).some((j) => j.title === t.title && !['done', 'partial', 'failed', 'stopped'].includes(j.status))) return null;
+    const j = createTaskJob(t, by, label);
+    if (!quiet) sys(MAIN, `${label} · '${t.title}' 업무를 ${agentName(t.agent)}에게 맡겼어요${jobCredit(j) ? ` · 예상 ${fmtCr(jobCredit(j))} 크레딧` : ''}`);
+    scheduleAll();
+    return j.id;
+  },
+  setGoals(wsId, patch) { perfSet((p) => { p.goals[wsId] = { ...(p.goals[wsId] || {}), ...patch }; }); },
+  analyzeTags(id) { perfSet((p) => { p.analyzed[id] = nowIso(); }); },
+  perfTest(kind) {
+    const at = nowIso();
+    const today = keyOf(new Date());
+    const ev = (type, title, extra = {}) => perfSet((p) => { p.events.unshift({ id: uid('pe'), at, date: today, type, title, ...extra }); p.events = p.events.slice(0, 40); });
+    if (kind === 'refresh') { G.refreshPerf(); perfSet((p) => { p.dataState = 'latest'; p.lastSync = at; }); return; }
+    if (kind === 'win') { perfSet((p) => { p.overrides.o3 = 'boost'; }); sys(MAIN, "Cloud · 새 위닝 소재를 찾았어요 · '세럼 3종 · 내 피부 찾기'가 목표 ROAS를 안정적으로 넘고 있어요"); return; }
+    if (kind === 'decline') { perfSet((p) => { p.overrides.o2 = 'down'; }); sys(MAIN, "Cloud · '수분크림 · 겨울 보습' 소재의 효율이 떨어지고 있어요 · 성과 관리에서 확인할 수 있어요"); return; }
+    if (kind === 'fatigue') { perfSet((p) => { p.overrides.o1 = 'fatigue'; }); sys(MAIN, "Cloud · '비타C 세럼' 소재에서 반복 노출 증가와 CTR 하락이 함께 보여요 · 소재 피로 의심"); return; }
+    if (kind === 'launch') {
+      const n = (S.perf?.extraCamps || []).length + 1;
+      const id = `pc_new${n}`;
+      perfSet((p) => { p.extraCamps.push({ id, name: `그린데이 · 그래놀라 3종 비교 신규 ${n}`, wsId: 'ws_greenday', productId: 'np5', accountId: 'act_meta_2', platform: 'Meta', objective: 'sales', dailyBudget: 60000, status: 'active', spend: 55000, aov: 25800, ctr: 1.9, cvr: 0.04, freq: 1.1, startKey: today, source: 'aglow', ads: [{ cr: 'o8', w: 1, trend: 'new' }] }); });
+      ev('launch', `그린데이 · 그래놀라 3종 비교 신규 ${n} 집행 시작`, { campId: id, agent: 'block' });
+      sys(MAIN, `Block · 신규 광고 '그린데이 · 그래놀라 3종 비교 신규 ${n}' 집행을 시작했어요 · 성과는 수집 중이에요`);
+      return;
+    }
+    if (kind === 'collecting') { perfSet((p) => { p.dataState = 'collecting'; }); sys(MAIN, '광고 계정 성과를 다시 받는 중이에요 · 최근 데이터는 성과 수집 중으로 보여요'); return; }
+    if (kind === 'acctError') { perfSet((p) => { p.dataState = 'error'; p.lastSync = p.lastSync || at; }); G.raiseIssue('account'); return; }
+    if (kind === 'made') {
+      const n = (S.perf?.made || []).length + 1;
+      const base = CREATIVES.find((c) => c.id === 'o1');
+      const c = { ...base, id: `mk${n}`, title: `비타C 세럼 · 베리에이션 ${String.fromCharCode(65 + n)}`, registeredAt: today, activeDays: 0, variants: 1, made: true, perf: null, hook: ['3초 만에 보이는', '피부 톤 변화'] };
+      perfSet((p) => { p.made.push(c); });
+      madeCreatives(S);
+      ev('creative', `${c.title} 제작`, { cr: c.id, agent: 'bloom' });
+      sys(MAIN, `Bloom · 신규 소재 '${c.title}'를 만들었어요 · 광고 라이브러리 자사 광고에 추가됐어요`);
+      return;
+    }
+    if (kind === 'scout') { scoutFlow(MAIN); return; }
+    if (kind === 'impact') {
+      const ws = WORKSPACES[0];
+      const list = [{ key: 'create', agent: 'bloom', title: '위닝 소재 베리에이션 5종 제작', params: { idx: [0, 1, 2, 3, 4] } }, { key: 'cloud_perf', agent: 'cloud', title: '신규 소재 성과 분석 · 기존 소재 비교' }, { key: 'flow_report', agent: 'flow', title: '주간 성과 리포트 자동 정리' }];
+      list.forEach((t, i) => {
+        const j = createTaskJob({ ...t, wsId: ws.id, productId: 'np4' }, 'u1', 'AI 임팩트');
+        set((s) => { const x = s.jobs[j.id]; x.status = 'done'; x.progress = 100; x.startedAt = at; x.finishedAt = at; x.updatedAt = at; x.action = '완료'; jlog(x, '완료', 'done'); });
+      });
+      sys(MAIN, '완료한 업무 3개가 AI 임팩트에 반영됐어요');
+    }
   },
   // ---------- 업무 루틴 · 일일 브리핑 ----------
   // 저장한 설정은 다음 예정 브리핑부터 적용해요 (이미 지난 오늘의 브리핑 시각은 건너뛰어요)

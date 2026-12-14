@@ -122,8 +122,10 @@ function Prep({ b }) {
 const Info14 = () => <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>;
 
 // ---------- 아침 브리핑 ----------
+const NoPerf = () => <p className="c2 bf-empty">아직 확인할 수 있는 광고 성과가 없어요. 광고 계정을 연결하거나 첫 광고를 준비해 보세요.</p>;
 function MorningPerf({ b, full }) {
   const t = b.perf.total;
+  if (b.noData) return <NoPerf />;
   return (
     <>
       <div className="bf-kpis">
@@ -306,6 +308,7 @@ function Impact({ b, full }) {
 }
 function EveningPerf({ b, full }) {
   const t = b.perfToday.total;
+  if (b.noData) return <NoPerf />;
   return (
     <>
       <div className="bf-kpis">
@@ -502,12 +505,15 @@ export function BriefMsg({ m }) {
         {b.kind === 'morning' ? (
           <>
             <Button size="sm" variant="secondary" iconRight={ArrowRight} onClick={() => open()}>상세 내용 확인하기</Button>
+            <Button size="sm" variant="secondary" onClick={() => actions.openPerf({ tab: 'creatives' })}>상세 성과 보기</Button>
+            <Button size="sm" variant="secondary" onClick={() => actions.nav('library')}>광고 라이브러리에서 확인</Button>
             <Button size="sm" variant="ghost" icon={Download} onClick={() => exportBrief(b, AGENTS.master.name)}>리포트 내보내기</Button>
           </>
         ) : (
           <>
             <Button size="sm" variant="primary" onClick={() => open()}>오늘의 전체 리포트 보기</Button>
-            <Button size="sm" variant="secondary" onClick={() => actions.openRoutine({ tab: 'history', briefId: b.id, focus: 'ws' })}>업체별 성과 확인하기</Button>
+            <Button size="sm" variant="secondary" onClick={() => actions.openPerf({ tab: 'overview' })}>업체별 성과 확인하기</Button>
+            <Button size="sm" variant="secondary" onClick={() => actions.openPerf({ tab: 'impact' })}>AI 임팩트 자세히 보기</Button>
             <Button size="sm" variant="secondary" icon={MonitorPlay} onClick={() => actions.openWork({})}>에이전트 업무 확인</Button>
             <Button size="sm" variant="secondary" onClick={() => actions.openRoutine({ tab: 'history', briefId: b.id, focus: 'next' })}>다음 업무 확인하기</Button>
             <Button size="sm" variant="ghost" icon={Download} onClick={() => exportBrief(b, AGENTS.master.name)}>리포트 내보내기</Button>
@@ -793,7 +799,6 @@ export function RoutineTests() {
         <Button size="sm" variant="secondary" icon={Sunset} onClick={() => run(() => G.runBrief('evening'))}>퇴근 브리핑 실행</Button>
         <Button size="sm" variant="secondary" icon={TriangleAlert} onClick={() => run(() => G.raiseIssue())}>중요 이슈 발생</Button>
         <Button size="sm" variant={off ? 'primary' : 'secondary'} icon={Clock3} aria-pressed={off} onClick={() => run(() => G.setOffSim(!off))}>{off ? '업무 시간으로 돌아가기' : '업무 시간 외 실행 테스트'}</Button>
-        <Button size="sm" variant="secondary" icon={BarChart3} onClick={() => G.refreshPerf()}>광고 성과 데이터 갱신</Button>
       </div>
       <p className="t-cap c3">{off ? `지금 업무 시간 외 상태예요 · 업무 시간 외 자율 실행 ${state.routine?.offHours !== false ? '켜짐' : '꺼짐'}` : `업무 시간 외 자율 실행 ${state.routine?.offHours !== false ? '켜짐' : '꺼짐'} · 업무 루틴에서 바꿀 수 있어요`}{state.brief?.perfTick ? ` · 성과 데이터 ${state.brief.perfTick}번 갱신` : ''}</p>
     </div>
