@@ -1544,7 +1544,7 @@ async function envSpend(convId) {
     { id: 'ask', label: '이 계정들은 집행 전에 확인받기' },
     { id: 'edit', label: '한도 다시 정하기' },
   ];
-  const v = await ask(convId, { type: 'question', text: `온보딩에서 정한 광고비 범위를 새로 연결한 광고 계정 ${write.length}개에도 적용할까요?`, sub: '광고 관리 권한이 있는 계정에만 적용돼요. 설정한 한도를 넘어서 집행하지 않아요.', options }, { kind: 'choice', options, hint: '카드에서 하나를 골라 주세요.' });
+  const v = await ask(convId, { type: 'question', env: 'spend', envLabel: '광고비 및 실행 권한 설정', text: `온보딩에서 정한 광고비 범위를 새로 연결한 광고 계정 ${write.length}개에도 적용할까요?`, sub: '광고 관리 권한이 있는 계정에만 적용돼요. 설정한 한도를 넘어서 집행하지 않아요.', options }, { kind: 'choice', options, hint: '카드에서 하나를 골라 주세요.' });
   if (v == null) return 'pause';
   if (v === 'edit') return envSpendCard(convId);
   if (v === 'ask') G.setWork({ adSpend: 'ask' }, ownerOf(convId));

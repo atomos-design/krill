@@ -1,5 +1,5 @@
 import { BriefMsg, IssueMsg } from './briefui.jsx';
-import { EnvMsg, EnvBar } from './envui.jsx';
+import { EnvMsg, EnvBar, EnvHead } from './envui.jsx';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp, Plus, ImagePlus, LayoutGrid, Building2, X, FileText, Info, MoreVertical, ChevronLeft, ArrowRight, CircleCheck, CircleAlert, CircleX,
@@ -769,7 +769,8 @@ function QuestionMsg({ m, convId }) {
   const { actions } = useStore();
   const done = m.resolved || m.cancelled;
   return (
-    <div className={`qbox ${done ? '' : 'is-act'}`}>
+    <div className={`qbox ${done ? '' : 'is-act'} ${m.env ? 'is-env' : ''}`}>
+      {m.env ? <EnvHead step={m.env} label={m.envLabel || '업무 환경 설정'} active={!done} /> : !done && <span className="q-need"><i aria-hidden="true" />답변이 필요해요</span>}
       <p className="q-text">{m.text}</p>
       {m.sub && <p className="q-sub">{m.sub}</p>}
       <ChoiceList options={m.options} selected={m.answer} done={done} numbered label={m.text} onPick={(o) => actions.answer(convId, m.id, o.id, o.label)} />

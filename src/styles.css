@@ -3762,3 +3762,46 @@ button.dv-tick:focus-visible { outline: 2px solid var(--amber); outline-offset: 
   .env-plat .btn { margin-left: 50px; }
   .env-prow .env-price { flex-basis: 96px; }
 }
+
+/* ---------- 답이 필요한 카드 강조 · 업무 환경 설정 프레임 ---------- */
+.envc.is-act, .qbox.is-act, .setupc.is-act { background: #edf2ff; box-shadow: inset 0 0 0 1.5px #5b80ff, 0 8px 22px rgba(0, 56, 255, .08); }
+.envc.is-act .env-opt.is-free { box-shadow: inset 0 0 0 1px #b8c9ff; }
+.envc.is-act .env-alt-b.is-quiet:hover { background: rgba(0, 56, 255, .06); }
+.envh { display: flex; align-items: center; gap: 10px; padding: 8px 8px 4px 8px; }
+.env-ic { flex: none; object-fit: contain; display: block; }
+.envh-t { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
+.envh-k { font-size: 11.5px; font-weight: 600; color: var(--action); white-space: nowrap; }
+.envh-t b { font-size: 14px; font-weight: 600; color: var(--ink); }
+.envh-need, .q-need { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--action); color: #fff; font-size: 12px; font-weight: 600; flex: none; white-space: nowrap; }
+.envh-need i, .q-need i { width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: env-pulse 1.4s ease-in-out infinite; }
+@keyframes env-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .envh-need i, .q-need i { animation: none; } }
+.q-need { margin: 0 0 10px 11px; }
+.qbox.is-env { padding-top: 6px; }
+.qbox.is-env .envh { padding: 4px 8px 8px 6px; }
+.envc.is-done .envh-k, .qbox.is-env:not(.is-act) .envh-k { color: var(--t3); }
+.envc.is-done .env-ic { opacity: .75; }
+.mcard-h .env-ic { margin: -2px 0; }
+.mcard-h .envh-k { margin-right: 2px; }
+.mcard-h .envh-k::after { content: '·'; margin-left: 6px; color: var(--t3); }
+/* 진행 상태: 채팅과 분리된 프레임 */
+.envbar-frame { flex: none; padding: 10px 16px; background: linear-gradient(180deg, #f1f5ff 0%, #f7f9ff 100%); border-bottom: 1px solid #dbe4ff; }
+.envbar-frame.is-done { background: #f7f8f6; border-bottom-color: var(--line); }
+.envbar-frame .envbar { margin: 0 auto; width: min(760px, 100%); background: #fff; border-radius: 16px; box-shadow: inset 0 0 0 1px #dbe4ff; padding: 8px 8px 8px 10px; }
+.envbar-frame.is-ask .envbar { box-shadow: inset 0 0 0 1.5px #5b80ff, 0 4px 14px rgba(0, 56, 255, .08); }
+.envbar-frame.is-done .envbar { box-shadow: inset 0 0 0 1px var(--line); }
+.envbar-frame .envbar-ic { width: 42px; height: 42px; border-radius: 12px; background: #eef3ff; position: relative; display: grid; place-items: center; }
+.envbar-frame.is-done .envbar-ic { background: #eef6f0; }
+.envbar-ic .envbar-ok { position: absolute; right: -4px; bottom: -4px; width: 17px; height: 17px; color: var(--success); background: #fff; border-radius: 50%; }
+.envbar-t .envbar-k { color: var(--action); }
+.envbar-go.is-ask { background: var(--action); border-color: var(--action); color: #fff; }
+.envbar-go.is-ask:hover { background: var(--action-hover); }
+.envbar-frame .envbar-steps, .envbar-frame .envbar-rd { background: #f7f9ff; }
+.envbar-steps li .env-ic { opacity: .55; filter: grayscale(.4); }
+.envbar-steps li.is-done .env-ic, .envbar-steps li.is-more .env-ic, .envbar-steps li.is-checking .env-ic { opacity: 1; filter: none; }
+@media (max-width: 640px) {
+  .envbar-frame { padding: 8px 10px; }
+  .envbar-frame .envbar-ic { width: 36px; height: 36px; }
+  .envbar-frame .envbar-ic .env-ic { width: 28px; height: 28px; }
+  .envh-need { height: 24px; padding: 0 8px; font-size: 11.5px; }
+}

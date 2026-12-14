@@ -28,6 +28,19 @@ const ADS = ['meta', 'google', 'tiktok', 'naver', 'kakao', 'atms'];
 const SRC = { urls: '판매 사이트', names: '공개 정보', cafe24: '카페24', file: '제품 소개서', manual: '직접 등록', account: '광고 계정' };
 const focusComposer = (e) => { const ta = e.currentTarget.closest('.chat')?.querySelector('.composer textarea'); if (ta) ta.focus(); };
 const isDone = (m) => !!(m.resolved || m.cancelled);
+// 단계별 아이콘 (업무 환경 설정 전용 이미지)
+export const ENV_ICON = { setup: 'img/envi-setup.webp', biz: 'img/envi-biz.webp', ads: 'img/envi-link.webp', data: 'img/envi-data.webp', goal: 'img/envi-goal.webp', spend: 'img/envi-spend.webp' };
+export const EnvIcon = ({ step = 'setup', size = 28 }) => <img className="env-ic" src={ENV_ICON[step] || ENV_ICON.setup} alt="" width={size} height={size} aria-hidden="true" />;
+// 업무 환경 설정 카드 머리: 어떤 단계인지 · 지금 답이 필요한지
+export function EnvHead({ step, label, active }) {
+  return (
+    <div className="envh">
+      <EnvIcon step={step} size={30} />
+      <span className="envh-t"><span className="envh-k">업무 환경 설정</span><b>{label}</b></span>
+      {active && <span className="envh-need"><i aria-hidden="true" />답변이 필요해요</span>}
+    </div>
+  );
+}
 const Cancelled = ({ m }) => (m.cancelled ? <p className="q-note">다른 요청으로 넘어갔어요. 위쪽 업무 환경 카드에서 이어서 할 수 있어요.</p> : null);
 
 // ---------- 1) 업무 목적 ----------
@@ -41,6 +54,7 @@ function EnvPurpose({ m, convId }) {
     <>
       <Bubble><RichText text={m.text} /></Bubble>
       <div className={`envc ${done ? 'is-done' : 'is-act'}`}>
+        <EnvHead step="setup" label="맡길 업무 정하기" active={!done} />
         <p className="envc-q" id={`ep-${m.id}`}>맡기고 싶은 일을 모두 골라 주세요</p>
         <div className="env-opts" role="group" aria-labelledby={`ep-${m.id}`}>
           {PURPOSES.map((p) => {
@@ -96,6 +110,7 @@ function EnvBiz({ m, convId }) {
     <>
       <Bubble><RichText text={m.text} /></Bubble>
       <div className={`envc ${done ? 'is-done' : 'is-act'}`}>
+        <EnvHead step="biz" label="업체 및 제품 등록" active={!done} />
         {done ? (
           <p className="envc-done">{v ? (v.kind === 'urls' ? `보낸 주소 · ${v.urls.map((u) => u.host + (u.path || '')).join(', ')}` : v.kind === 'manual' ? `직접 등록 · ${v.ws.name}` : v.kind === 'file' ? `제품 소개서 · ${v.name}` : v.kind === 'cafe24' ? '카페24 쇼핑몰 연결' : v.kind === 'names' ? '업체 이름으로 찾기' : v.kind === 'manualAsk' ? '직접 등록하기' : v.kind === 'later' ? '나중에 설정하기' : '등록 마치기') : '다른 요청으로 넘어갔어요'}</p>
         ) : !manual ? (
@@ -203,6 +218,7 @@ function EnvBizConfirm({ m, convId }) {
     <>
       <Bubble><RichText text={m.text} /></Bubble>
       <div className={`envc ${done ? 'is-done' : 'is-act'}`}>
+        <EnvHead step="biz" label="찾은 업체 · 제품 확인" active={!done} />
         {cands.map((c) => {
           const off = c.skip || over.has(c.key);
           const editName = !done && !c.dup;
@@ -273,6 +289,7 @@ function EnvAds({ m, convId }) {
     <>
       <Bubble><RichText text={m.text} /></Bubble>
       <div className={`envc ${done ? 'is-done' : 'is-act'}`}>
+        <EnvHead step="ads" label="광고 계정 연결" active={!done} />
         <ul className="env-plats">
           {ADS.map((id) => {
             const pm = PLATFORM_META[id];
@@ -431,7 +448,7 @@ function EnvPerm() {
   const runOf = (a) => (a.conn === 'expired' ? '연결 만료' : a.perm !== 'write' ? '권한 없음 · 분석만' : !plan.autoSpend ? `${plan.name} 플랜 · 초안까지` : w.adSpend === 'auto' ? `일 ${won(w.spendCap)} 안에서` : '집행 전 확인');
   return (
     <div className="mcard envp">
-      <div className="mcard-h"><ShieldCheck aria-hidden="true" /><b>광고 계정 권한 확인</b><span className="grow" /><AgentAvatar id="shield" size={20} /></div>
+      <div className="mcard-h"><EnvIcon step="ads" size={24} /><span className="envh-k">업무 환경 설정</span><b>광고 계정 권한 확인</b><span className="grow" /><AgentAvatar id="shield" size={20} /></div>
       <div className="mcard-b">
         <ul className="envp-l">
           {ac.map((a) => (
@@ -466,7 +483,7 @@ function EnvData() {
   const ok = (on, label, warn) => <li className={on ? 'is-ok' : warn ? 'is-warn' : ''}>{on ? <Check aria-hidden="true" /> : warn ? <CircleAlert aria-hidden="true" /> : <Minus aria-hidden="true" />}<span>{label}</span></li>;
   return (
     <div className="mcard envd">
-      <div className="mcard-h"><Database aria-hidden="true" /><b>성과 데이터 환경</b><span className="grow" /><AgentAvatar id="flow" size={20} /></div>
+      <div className="mcard-h"><EnvIcon step="data" size={24} /><span className="envh-k">업무 환경 설정</span><b>성과 데이터 환경</b><span className="grow" /><AgentAvatar id="flow" size={20} /></div>
       <div className="mcard-b">
         {d.map((x) => (
           <section key={x.id} className="envd-a" aria-label={x.name}>
@@ -503,7 +520,7 @@ function EnvTeam({ m }) {
   const n = jobs.filter((j) => ['done', 'partial'].includes(j.status)).length;
   return (
     <div className="mcard envt">
-      <div className="mcard-h"><Sparkles aria-hidden="true" /><b>초기 정보 수집</b><span className="grow" /><span className="t-cap c3">{n}/{jobs.length} 완료</span></div>
+      <div className="mcard-h"><EnvIcon step="data" size={24} /><span className="envh-k">업무 환경 설정</span><b>초기 정보 수집</b><span className="grow" /><span className="t-cap c3">{n}/{jobs.length} 완료</span></div>
       <ul className="envt-l">
         {jobs.map((j) => (
           <li key={j.id}>
@@ -539,6 +556,7 @@ function EnvGoal({ m, convId }) {
     <>
       <Bubble><RichText text={m.text} /></Bubble>
       <div className={`envc ${done ? 'is-done' : 'is-act'}`}>
+        <EnvHead step="goal" label="광고 운영 목표 설정" active={!done} />
         <p className="envc-q" id={`eg-${m.id}`}>어떤 목표로 광고를 운영할까요? 여러 개를 골라도 돼요</p>
         <div className="env-chips" role="group" aria-labelledby={`eg-${m.id}`}>
           {GOAL_TYPES.map((g) => <button key={g.id} type="button" className={`chip ${g.id === 'ai' ? 'is-ai' : ''}`} aria-pressed={types.includes(g.id)} disabled={done} onClick={() => toggle(g.id)}>{g.id === 'ai' && <Sparkles aria-hidden="true" />}{g.label}</button>)}
@@ -586,6 +604,7 @@ function EnvSpend({ m, convId }) {
     <>
       <Bubble><RichText text={m.text} /></Bubble>
       <div className={`envc setupc ${done ? 'is-done' : 'is-act'}`}>
+        <EnvHead step="spend" label="광고비 및 실행 권한 설정" active={!done} />
         <WorkPrefsForm value={shown} onChange={setV} disabled={done} hideMode />
         {shown.adSpend === 'auto' && (
           <AmountPanel id={`env-m-${m.id}`} label="월간 광고비 집행 한도" prefix="월간 광고비 집행 한도에" value={done ? m.values?.monthlyCap || 0 : monthly} steps={SPEND_STEPS} max={LIMITS.spend.max * 31} disabled={done}
@@ -613,6 +632,7 @@ function EnvPlugins({ m, convId }) {
     <>
       <Bubble><RichText text={m.text} /></Bubble>
       <div className={`envc ${done ? 'is-done' : 'is-act'}`}>
+        <EnvHead step="setup" label="필요한 서비스 연결" active={!done} />
         <ul className="env-plg">
           {m.list.map((x) => {
             const pl = PLUGIN_BY[x.id];
@@ -664,7 +684,7 @@ function EnvSummary() {
   const rd = readiness(state);
   return (
     <div className="mcard envs">
-      <div className="mcard-h"><CircleCheck aria-hidden="true" /><b>업무 환경 요약</b></div>
+      <div className="mcard-h"><EnvIcon step="setup" size={24} /><span className="envh-k">업무 환경 설정</span><b>업무 환경 요약</b></div>
       <dl className="envs-g">
         {rows.map(([I, k, v, sub]) => <div key={k}><dt><I aria-hidden="true" />{k}</dt><dd><b>{v}</b><span>{sub}</span></dd></div>)}
       </dl>
@@ -715,15 +735,16 @@ export function EnvBar() {
   const next = ENV_STEPS.find((s) => ['need', 'more'].includes(st[s.id]));
   const go = (step) => { const r = G.envResume(MAIN, step); if (r?.msgId) actions.openConv(MAIN, { msgId: r.msgId }); else actions.goChat?.(); };
   return (
+    <div className={`envbar-frame ${asking ? 'is-ask' : ''} ${done ? 'is-done' : ''}`}>
     <section className={`envbar ${open ? 'is-open' : ''} ${done ? 'is-done' : ''}`} aria-label="업무 환경 설정 진행 상태">
       <div className="envbar-h">
-        <span className="envbar-ic" aria-hidden="true">{done ? <CircleCheck /> : <Sparkles />}</span>
+        <span className="envbar-ic" aria-hidden="true"><EnvIcon step="setup" size={34} />{done && <CircleCheck className="envbar-ok" />}</span>
         <span className="grow envbar-t">
           <b>{done ? '업무 환경 준비 완료' : '업무 환경 설정'}</b>
           <span className="t-cap c2">{n}/{ENV_STEPS.length} 완료{!done && next ? ` · 다음: ${next.label}` : ''}{done && next ? ` · 추가 확인: ${next.label}` : ''}</span>
         </span>
         <span className="envbar-dots" aria-hidden="true">{ENV_STEPS.map((s) => <i key={s.id} className={`is-${st[s.id]}`} />)}</span>
-        {!done && <Button size="sm" variant="primary" onClick={() => go(null)}>{asking ? '답하러 가기' : e.status === 'active' ? '진행 중' : '이어서 설정하기'}</Button>}
+        {!done && <Button size="sm" variant="primary" className={asking ? 'envbar-go is-ask' : 'envbar-go'} onClick={() => go(null)}>{asking ? '답하러 가기' : e.status === 'active' ? '진행 중' : '이어서 설정하기'}</Button>}
         <IconButton icon={open ? ChevronUp : ChevronDown} size="sm" label={open ? '설정 상태 접기' : '설정 상태 펼치기'} aria-expanded={open} onClick={() => G.envBar({ barOpen: !open })} />
         {done && <IconButton icon={X} size="sm" label="업무 환경 카드 닫기" onClick={() => G.envBar({ barHidden: true, barOpen: false })} />}
       </div>
@@ -733,8 +754,8 @@ export function EnvBar() {
             {ENV_STEPS.map((s) => {
               const k = st[s.id];
               return (
-                <li key={s.id}>
-                  <span className={`env-dot is-${k}`} aria-hidden="true" />
+                <li key={s.id} className={`is-${k}`}>
+                  <EnvIcon step={s.id} size={26} />
                   <span className="grow">{s.label}</span>
                   <span className={`env-st is-${STEP_ST[k].tone}`}>{k === 'checking' && <LoaderCircle className="spin" aria-hidden="true" />}{STEP_ST[k].label}</span>
                   <button type="button" className="bf-link" disabled={k === 'checking'} onClick={() => go(s.id)}>{k === 'done' ? '다시 보기' : '설정하기'}</button>
@@ -750,5 +771,6 @@ export function EnvBar() {
         </div>
       )}
     </section>
+    </div>
   );
 }
