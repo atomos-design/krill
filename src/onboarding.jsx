@@ -9,7 +9,7 @@ import { WorkPrefsForm } from './chat.jsx';
 import { AgentAvatar } from './agents.jsx';
 import { normWork, workErrors } from './autonomy.js';
 import { josa } from './utils.js';
-import { Family, Wordmark, Abloo, KR_MARK, LogoMark } from './brand.jsx';
+import { Family, Wordmark, Abloo, LogoMark } from './brand.jsx';
 import { AGENTS, DEFAULT_AI_NAME, agentVars } from './team.js';
 import { IMG } from './assets.js';
 
@@ -105,41 +105,6 @@ function Collect() {
   );
 }
 
-// 4,000m: 흩어진 빛이 모여 하나의 KRILL 심볼이 돼요 (모션 감소 설정에서는 완성된 심볼만 보여 줘요)
-function Swarm({ size }) {
-  const [pts, setPts] = useState([]);
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    const NS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(NS, 'svg');
-    const path = document.createElementNS(NS, 'path');
-    path.setAttribute('d', KR_MARK);
-    svg.appendChild(path);
-    svg.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden';
-    document.body.appendChild(svg);
-    const len = path.getTotalLength();
-    const N = 64;
-    const out = Array.from({ length: N }, (_, i) => {
-      const q = path.getPointAtLength((i / N) * len);
-      const a = i * 2.39996;
-      const r = 220 + (i % 7) * 34;
-      return { x: q.x, y: q.y, sx: 164 + Math.cos(a) * r, sy: 200 + Math.sin(a) * r, d: (i % 16) * 0.05 };
-    });
-    svg.remove();
-    setPts(out);
-    const t = setTimeout(() => setOn(true), 700);
-    return () => clearTimeout(t);
-  }, []);
-  return (
-    <div className={`dv-swarm ${on ? 'is-on' : ''}`} style={{ width: size, height: size }} aria-hidden="true">
-      <svg viewBox="4 40 320 320">
-        <path d={KR_MARK} className="dv-swarm-fill" />
-        {pts.map((p, i) => <circle key={i} r="5.2" cx={on ? p.x : p.sx} cy={on ? p.y : p.sy} style={{ transitionDelay: `${p.d}s` }} />)}
-      </svg>
-    </div>
-  );
-}
-
 // 단계별 배경(Figma 이미지 생성)과 주인공 포즈(캐릭터 시트 3D 렌더)
 // at: 배경 이미지 안에서 주인공의 발 위치(0~1), h: 이미지 높이 대비 키, px: 좁은 화면에서 보여 줄 가로 위치, align: 넓은 화면의 글 정렬
 const IW = 1536;
@@ -148,7 +113,7 @@ const SCENES = [
   { bg: IMG.surface, pose: 'hero', at: [0.5, 0.87], h: 0.4, px: 0.5, align: 'left' },
   { bg: IMG.collect, pose: 'tablet', at: [0.5, 0.758], h: 0.26, px: 0.5, align: 'right', crew: [['cloud', -0.115, -0.012], ['scout', 0.118, -0.004]] },
   { bg: IMG.connect, pose: null, graph: [0.5, 0.56], px: 0.12, align: 'left' },
-  { bg: IMG.create, pose: 'crouch', at: [0.6, 0.875], h: 0.2, px: 0.72, align: 'left', swarm: [0.754, 0.5, 0.2] },
+  { bg: IMG.create, pose: 'crouch', at: [0.6, 0.875], h: 0.2, px: 0.72, align: 'left' },
 ];
 function frame(g, sc) {
   const s = Math.max(g.w / IW, g.h / IH);
@@ -232,15 +197,6 @@ export function Dive({ preview = false, onClose, start = 0 }) {
     const h = Math.max(54, char.height * 0.5);
     return { kind, left: char.left + dx * f.iw * (f.narrow ? 0.62 : 1), top: char.top + dy * f.ih, height: h };
   }) : [];
-  // 4,000m: 빛이 모여 심볼이 되는 자리 (꽃의 가운데)
-  let swarm = null;
-  if (g && sc.swarm) {
-    const f = frame(g, sc);
-    const size = Math.round(Math.max(110, Math.min(230, sc.swarm[2] * f.ih)));
-    let top = f.oy + sc.swarm[1] * f.ih;
-    if (f.narrow) top = Math.max(top, g.copyBottom + size / 2 + 12);
-    swarm = { left: f.ox + sc.swarm[0] * f.iw, top, size };
-  }
   let graph = null;
   if (g && sc.graph) {
     const f = frame(g, sc);
@@ -278,7 +234,6 @@ export function Dive({ preview = false, onClose, start = 0 }) {
         </div>
       ))}
       {char && sc.crew && <div className="dv-collect-at" key={`col${step}`} style={{ left: char.left, top: char.top - char.height * 0.52 }}><Collect /></div>}
-      {swarm && <div className="dv-swarm-at" key={`sw${step}`} style={{ left: swarm.left, top: swarm.top }}><Swarm size={swarm.size} /></div>}
       {char && (
         <div className={`dv-char dv-char-${sc.pose}`} key={`c${step}`} style={{ left: char.left, top: char.top, height: char.height }} aria-hidden="true">
           <Abloo pose={sc.pose} height="100%" label="" />
