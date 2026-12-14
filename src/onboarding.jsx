@@ -2,7 +2,7 @@
 // 브랜드 스토리(더 깊은 곳으로 → COLLECT · CONNECT · CREATE → BLOOM)를 따라 수면에서 심해로 내려가요.
 // 마지막에 같은 대화 스레드에서 온보딩 대화가 이어져요.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, ChevronUp, ChevronLeft, Sparkles, LogIn, Globe, LoaderCircle, CircleAlert, ShieldCheck, Wallet, MonitorPlay, Layers, Check, Sunrise, Sunset } from 'lucide-react';
+import { ArrowRight, ArrowDown, ChevronUp, ChevronLeft, Sparkles, LogIn, Globe, LoaderCircle, CircleAlert, ShieldCheck, Wallet, MonitorPlay, Layers, Check, Sunrise, Sunset } from 'lucide-react';
 import { G, useStore, POLICY_VERSION } from './store.jsx';
 import { Button, Modal } from './ui.jsx';
 import { WorkPrefsForm } from './chat.jsx';
@@ -518,6 +518,41 @@ function RoutineStep() {
         <Button variant="primary" className="onb-go" disabled={Object.keys(errs).length > 0} onClick={() => finish(true)}>이 시간으로 설정하기</Button>
       </div>
     </OnbShell>
+  );
+}
+
+// 온보딩 전 시작 화면: 어떤 상태로 시작할지 골라요
+export function StartPicker() {
+  const opts = [
+    { id: 'new', icon: Sparkles, t: '처음 사용하는 사용자', d: '심해 탐험 온보딩부터 시작해요. 로그인, AI 이름, 에이전트 소개, 실행 방식, 업무 루틴을 차례로 정해요.', tags: ['Free 플랜', '빈 대화', '온보딩 전체'] },
+    { id: 'pro', icon: MonitorPlay, t: '숙련된 사용자', d: '이미 KRILL을 쓰고 있는 상태로 바로 시작해요. 지난 대화와 진행 중인 프로젝트, 업무 루틴과 브리핑 기록이 채워져 있어요.', tags: ['Pro 플랜', '업체 4곳', '진행 중인 프로젝트'] },
+  ];
+  return (
+    <div className="onb" role="dialog" aria-modal="true" aria-label="시작 방식 선택">
+      <div className="onb-bg" aria-hidden="true">
+        <span className="onb-glow"><LogoMark size={220} /></span>
+        <div className="dv-snow">{Array.from({ length: 14 }).map((_, i) => <i key={i} style={{ left: `${(i * 41) % 100}%`, animationDelay: `${(i * 1.3) % 11}s`, animationDuration: `${14 + (i % 5) * 2}s`, width: 3 + (i % 3) * 3, height: 3 + (i % 3) * 3 }} />)}</div>
+      </div>
+      <header className="onb-top"><Wordmark size={18} inverse /></header>
+      <main className="onb-main">
+        <section className="onb-card is-wide sp-card">
+          <h1 className="onb-t">어떤 사용자로 시작할까요?</h1>
+          <p className="onb-d">고른 상태에 맞춰 KRILL을 준비해 둘게요.</p>
+          <div className="sp-opts">
+            {opts.map((o) => (
+              <button key={o.id} type="button" className={`sp-opt is-${o.id}`} onClick={() => G.startAs(o.id)}>
+                <span className="sp-ic"><o.icon aria-hidden="true" /></span>
+                <b>{o.t}</b>
+                <span className="sp-d">{o.d}</span>
+                <span className="sp-tags">{o.tags.map((t) => <span key={t}>{t}</span>)}</span>
+                <span className="sp-go">{o.id === 'new' ? '온보딩 시작하기' : '바로 시작하기'}<ArrowRight aria-hidden="true" /></span>
+              </button>
+            ))}
+          </div>
+          <p className="onb-note">설정의 '온보딩부터 다시 시작'에서 언제든 다시 고를 수 있어요.</p>
+        </section>
+      </main>
+    </div>
   );
 }
 

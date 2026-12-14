@@ -13,7 +13,7 @@ import { MODES, DEFAULT_WORK, normWork, modeOf, checkpoints, capsOf } from './au
 import { WORKSPACES, PRODUCTS, wsById, productById, productsOf, parseTargets, familyLabel, wsByBrand, applyCatalog, loadCatalog, saveWorkspace as saveWsCatalog, saveProduct as saveProductCatalog } from './workspaces.js';
 import { AGENTS, TOOLS, JOB_SCRIPTS, PLAN_ORDER, NEW_PRODUCTS, parseNewProduct, aiCreativesOf, RADAR_ROWS, PLANS, DEFAULT_PLAN, planJobs, buildSteps, groupOfKey, CAMPAIGN_KINDS, syncAiCreatives, setMasterName } from './team.js';
 import { PLAN_DEFS, planDef, planRank, CREDIT_PRICE, CREDIT_COST, CREDIT_TASK, jobCredit, fmtCr, available, baseLeft, reservedSum, holding, monthKey, freshBilling, loadBilling, saveBilling, clearBilling, upgradeQuote, addMonth, renewText, BUY_MIN, BUY_MAX } from './billing.js';
-import { loadRoutine, saveRoutine, loadBriefs, saveBriefs, clearRoutine, isOffHours, dueBriefs, zoned, routineErrors, briefPlan, CHANNELS, ROUTINE_DEFAULT, localTz } from './routine.js';
+import { loadRoutine, saveRoutine, loadBriefs, saveBriefs, clearRoutine, isOffHours, dueBriefs, zoned, routineErrors, briefPlan, CHANNELS, ROUTINE_DEFAULT, localTz, dayKeyAdd } from './routine.js';
 import { makeBrief } from './brief.js';
 import { PLUGINS, PLUGIN_BY, JOB_PLUGINS, PERM_META, usableConn, canUse, loadPlugins, savePlugins, mockAccount, pluginByText, scopeLabel, PLUGIN_TRANSPORT, pj, connsOf } from './plugins.js';
 
@@ -32,6 +32,7 @@ function loadPrefs() {
         authed: v.authed ?? !!v.onbDone, authEmail: v.authEmail || '', authProvider: v.authProvider || null,
         onbStep: ONB_STEPS.includes(v.onbStep) ? v.onbStep : null, aiName: typeof v.aiName === 'string' ? v.aiName : '',
         teamSeen: v.teamSeen || null, policyVersion: v.policyVersion || null, policyAt: v.policyAt || null,
+        onbPending: v.onbPending || null, startMode: v.startMode || null,
       };
       setMasterName(p.aiName);
       return p;
@@ -40,7 +41,7 @@ function loadPrefs() {
   setMasterName('');
   return { introDone: false, onbDone: false, ...normWork(DEFAULT_WORK), plan: DEFAULT_PLAN, authed: false, authEmail: '', authProvider: null, onbStep: null, aiName: '', teamSeen: null, policyVersion: null, policyAt: null };
 }
-const ONB_STEPS = ['name', 'team', 'policy', 'cost'];
+const ONB_STEPS = ['name', 'team', 'policy', 'cost', 'routine'];
 export const POLICY_VERSION = 'v1 · 2026-12-11';
 // 첫 대화 추천 업무 (ONB-10)
 export const FIRST_TASKS = ['우리 제품에 맞는 광고 전략을 찾아줘', '반응이 좋은 광고 소재를 찾아줘', '이번 주 광고 캠페인을 준비해 줘', '담당하는 업체들의 광고를 한 번에 준비해 줘', '지금 개선하면 좋은 업무를 찾아줘'];
@@ -3279,7 +3280,7 @@ export const G = {
     persist();
     return MAIN;
   },
-  restartOnboarding() { waiters.clear(); try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ } clearBilling(); clearRoutine(); setPrefs({ introDone: false, onbDone: false, authed: false, onbStep: null }); S = init('fresh'); S.bill = freshBilling('free'); saveBilling(S.bill); subs.forEach((f) => f()); },
+  restartOnboarding() { waiters.clear(); try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ } clearBilling(); clearRoutine(); setPrefs({ introDone: false, onbDone: false, authed: false, startMode: null, onbPending: null, onbStep: null }); S = init('fresh'); S.bill = freshBilling('free'); saveBilling(S.bill); subs.forEach((f) => f()); },
   // 업무 진행 방식 · 확인 조건 바꾸기
   setWork(patch, uid = 'u1') {
     const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => ['mode', 'extraCost', 'extraCap', 'adSpend', 'spendCap', 'wsShares'].includes(k)));
@@ -3750,6 +3751,35 @@ export const G = {
     jpatch(pr.jobs.block, (x) => { x.status = 'stopped'; x.finishedAt = nowIso(); x.action = '승인 거절 · 광고를 만들지 않았어요'; jlog(x, `승인 거절 · ${nameOf(by)}`, 'user'); });
     ppatch(pid, (p) => { p.status = 'stopped'; p.stage = 'rejected'; });
     say(pr.convId, { text: '알겠어요. 광고는 만들지 않았어요. 소재 5개와 분석 리포트는 프로젝트에 남겨 둘게요. 조건을 바꿔서 다시 준비하려면 말씀해 주세요.' });
+  },
+  // 시작 화면: 처음 사용하는 사용자는 심해 온보딩부터, 숙련된 사용자는 이미 쓰던 상태(지난 대화 · 진행 중인 프로젝트 · Pro 플랜 · 업무 루틴)로 시작해요
+  startAs(mode) {
+    if (mode !== 'pro') { setPrefs({ startMode: 'new' }); return; }
+    waiters.clear();
+    try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ }
+    clearBilling(); clearRoutine();
+    const at = nowIso();
+    setPrefs({
+      startMode: 'pro', introDone: true, authed: true, authProvider: 'google', authEmail: 'seoyeon.lee@atomos.example.com', onbDone: true, onbStep: null, onbPending: null,
+      teamSeen: 'viewed', policyVersion: POLICY_VERSION, policyAt: at, plan: 'pro', ...normWork({ ...DEFAULT_WORK, mode: 'auto', extraCost: 'auto', extraCap: 50000, adSpend: 'ask' }),
+    });
+    const tz = localTz();
+    const z = zoned(tz);
+    const r = { ...ROUTINE_DEFAULT, tz, setAt: `${dayKeyAdd(z.dateKey, -14)}T10:00:00`, since: { dateKey: dayKeyAdd(z.dateKey, -14), min: 0 } };
+    saveRoutine(r);
+    S = init('demo');
+    // 지난 업무일의 아침 · 퇴근 브리핑을 기록에 남겨 둬요
+    let d = new Date();
+    do { d = addDays(d, -1); } while (!r.days.includes(d.getDay()));
+    const mk = (kind, h) => { const now = new Date(d); now.setHours(h, 2, 0, 0); const b = makeBrief(S, { kind, routine: r, store: S.brief, planId: 'pro', now }); b.read = true; return b; };
+    const mb = mk('morning', 9);
+    const eb = mk('evening', 18);
+    S = { ...S, brief: { ...S.brief, items: [eb, mb], done: { [`${mb.dateKey}:morning`]: mb.id, [`${eb.dateKey}:evening`]: eb.id } } };
+    saveBriefs(S.brief);
+    saveBilling(S.bill);
+    subs.forEach((f) => f());
+    persist();
+    setTimeout(() => { try { briefTick(); } catch (e) { /* noop */ } }, 400);
   },
   // ---------- 업무 루틴 · 일일 브리핑 ----------
   // 저장한 설정은 다음 예정 브리핑부터 적용해요 (이미 지난 오늘의 브리핑 시각은 건너뛰어요)

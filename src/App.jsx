@@ -10,7 +10,7 @@ import { Logo, LogoMark, Wordmark } from './brand.jsx';
 import { USER, TEAM } from './data.js';
 import { won, clone } from './utils.js';
 import { ChatView, TaskStrip, RecentTasks, NotificationsPanel, PickAccount, PickAttach, MoreMenu, ChoiceList, myNotis, handoffBrief, RichText, hasWork, WorkPrefsForm } from './chat.jsx';
-import { Dive, OnbGate, AiNameModal } from './onboarding.jsx';
+import { Dive, OnbGate, AiNameModal, StartPicker } from './onboarding.jsx';
 import { modeOf, normWork, workSummary, workErrors } from './autonomy.js';
 import { Library, CreativePanel } from './library.jsx';
 import { CampaignPanel } from './campaigns.jsx';
@@ -803,7 +803,7 @@ function Shell() {
       <Panel />
       <ModalRoot />
       <Toasts />
-      {!state.prefs.introDone && state.userId === 'u1' && <Dive start={state.diveStart || 0} key={`dive-${state.diveStart || 0}`} />}
+      {!state.prefs.introDone && state.userId === 'u1' && (state.prefs.startMode || state.prefs.onbDone ? <Dive start={state.diveStart || 0} key={`dive-${state.diveStart || 0}`} /> : <StartPicker />)}
       {state.prefs.introDone && state.userId === 'u1' && (!state.prefs.authed || !state.prefs.onbDone) && <OnbGate />}
       {state.diveDemo && state.prefs.introDone && <Dive preview onClose={actions.hideDive} />}
     </div>
