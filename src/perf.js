@@ -1,8 +1,8 @@
 // 광고 성과 공통 데이터 — 광고 라이브러리 · 성과 관리 · 브리핑 · 채팅이 모두 여기 값을 써요.
 // 광고 계정(ATMS · Meta · Google)에서 받은 캠페인 × 소재 × 일자 단위 원본을 모아 두고, 비율 지표는 합계에서 다시 계산해요.
-import { CREATIVES } from './data.js';
+import { CREATIVES, DATA_TODAY } from './data.js';
 import { WORKSPACES, wsById, wsByBrand, wsOfAcct } from './workspaces.js';
-import { pad } from './utils.js';
+import { pad, daysBetween } from './utils.js';
 
 const LS_PERF = 'krill-perf';
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
@@ -56,18 +56,37 @@ export const topTags = (id, analyzed) => { const t = tagsOf(id, analyzed); retur
 export const allTagValues = (group) => [...new Set(Object.values(TAGS).flatMap((t) => t[group] || []))];
 
 // ---------- 외부 광고: 공개 정보로 본 운영 신호 (실제 성과 아님) ----------
-export const EXT_SIGNALS = [['long', '장기 게재'], ['expand', '소재 확장'], ['new', '신규 관찰'], ['repeat', '반복 활용'], ['multi', '멀티채널 활용']];
+// 판정 기준 (설정값) — 신규 관찰: 최초 관찰 후 14일 이내 · 장기 게재: 확인된 게재 기간 30일 이상
+// 관련 소재 수는 원본 광고를 포함한 같은 광고의 변형 수예요. 소재 확장은 그 수가 expandMin 이상일 때예요.
+export const SIGNAL_RULES = { newDays: 14, longDays: 30, expandMin: 4, repeatMin: 2 };
+// 신호 색은 성과의 좋고 나쁨이 아니라 광고 특징을 구분하는 용도예요
+export const SIGNAL_META = {
+  new: { label: '신규 관찰', color: '#537EB9', icon: 'sparkles' },
+  expand: { label: '소재 확장', color: '#8A72B5', icon: 'layers' },
+  long: { label: '장기 게재', color: '#438F83', icon: 'calendar' },
+  repeat: { label: '반복 활용', color: '#B28B51', icon: 'repeat' },
+  multi: { label: '멀티채널 활용', color: '#6B7280', icon: 'radio' },
+};
+export const EXT_SIGNALS = ['new', 'expand', 'long', 'repeat', 'multi'].map((k) => [k, SIGNAL_META[k].label]);
+const sameBrand = (c) => CREATIVES.filter((x) => x.source === 'external' && x.brand === c.brand);
+// 최초 관찰일(라이브러리 등록일) 기준 경과일 — 실제 광고 집행 시작일과 달라요
+export const observedDays = (c) => (c.registeredAt ? daysBetween(c.registeredAt, DATA_TODAY) : null);
+// 확인된 반복 활용 횟수: 같은 소재의 재게재 기록, 없으면 같은 브랜드의 유사 소재 수
+export const reuseCount = (c) => Math.max(c.reruns || 0, sameBrand(c).length >= 2 ? sameBrand(c).length : 0);
+// 운영 데이터가 충분한지 (게재 기간 · 관련 소재 수를 확인했는지)
+export const extDataOk = (c) => c.activeDays != null && c.variants != null;
 export function extSignals(c) {
-  const same = CREATIVES.filter((x) => x.source === 'external' && x.brand === c.brand);
+  const R = SIGNAL_RULES;
   const s = [];
-  if (c.activeDays >= 30) s.push('long');
-  if (c.variants >= 4) s.push('expand');
-  if (c.activeDays < 14) s.push('new');
-  if (same.length >= 2) s.push('repeat');
-  if (new Set(same.map((x) => x.platform)).size >= 2) s.push('multi');
+  const od = observedDays(c);
+  if (od != null && od <= R.newDays) s.push('new');
+  if (c.variants != null && c.variants >= R.expandMin) s.push('expand');
+  if (c.activeDays != null && c.activeDays >= R.longDays) s.push('long');
+  if (reuseCount(c) >= R.repeatMin) s.push('repeat');
+  if (new Set(sameBrand(c).map((x) => x.platform)).size >= 2) s.push('multi');
   return s;
 }
-export const signalLabel = (id) => EXT_SIGNALS.find(([k]) => k === id)?.[1] || id;
+export const signalLabel = (id) => SIGNAL_META[id]?.label || id;
 
 // ---------- 광고 목적 ----------
 export const OBJECTIVES = {

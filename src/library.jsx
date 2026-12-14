@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search, X, Bookmark, Check, Play, Pause, Images, ChevronLeft, ChevronRight, ScanSearch, Paperclip, Megaphone, Info, RotateCcw, Film, Image as ImageIcon, Plus,
-  Trophy, TrendingUp, TrendingDown, Minus, TriangleAlert, LoaderCircle, CircleDashed, Radar, ExternalLink,
+  Trophy, TrendingUp, TrendingDown, Minus, TriangleAlert, LoaderCircle, CircleDashed, Radar, ExternalLink, Sparkles, Layers, CalendarClock, Repeat, Radio, ChartNoAxesCombined, ArrowRight,
 } from 'lucide-react';
 import { useStore, accountById, G } from './store.jsx';
 import { Button, IconButton, Dropdown, Tabs, Skeleton, Empty, Note } from './ui.jsx';
@@ -11,7 +11,7 @@ import { CREATIVES, CATEGORIES, FORMATS, MEDIA, DATA_TODAY } from './data.js';
 import { fmtDate, daysBetween, parseDay, secs, won, num } from './utils.js';
 import { creativeById } from './agent.js';
 import { PanelHeader } from './draft.jsx';
-import { creativePerf, rangeOf, OBJECTIVES, METRIC, fmtMetric, change, changeP, dataSource, extSignals, signalLabel, EXT_SIGNALS, tagsOf, topTags, allTagValues, TAG_GROUPS, hasHistory, ownCreativeIds, acctOn, STATUS as PSTATUS } from './perf.js';
+import { creativePerf, rangeOf, OBJECTIVES, METRIC, fmtMetric, change, changeP, dataSource, extSignals, signalLabel, EXT_SIGNALS, SIGNAL_META, SIGNAL_RULES, observedDays, reuseCount, extDataOk, rowsIn, sum as perfSum, daysIn, tagsOf, topTags, allTagValues, TAG_GROUPS, hasHistory, ownCreativeIds, acctOn, STATUS as PSTATUS } from './perf.js';
 import { productById, WORKSPACES } from './workspaces.js';
 
 const DATE_OPTS = [{ id: 'all', label: '전체 기간' }, { id: '7', label: '최근 7일' }, { id: '30', label: '최근 30일' }, { id: '90', label: '최근 90일' }];
@@ -31,43 +31,121 @@ export function PerfStatus({ id, size = 'sm' }) {
   const I = ST_ICON[m.icon];
   return <span className={`pst is-${m.tone} is-${size}`}><I aria-hidden="true" />{m.label}</span>;
 }
-const pval = (k, v) => fmtMetric(k, v);
-function LibPerf({ c, state, actions }) {
+// ---------- 운영 신호 · 성과 표시 ----------
+const SIG_ICON = { sparkles: Sparkles, layers: Layers, calendar: CalendarClock, repeat: Repeat, radio: Radio };
+export function SigChip({ id, size, compact }) {
+  const m = SIGNAL_META[id];
+  if (!m) return null;
+  const I = SIG_ICON[m.icon];
+  // 썸네일에 신호가 2개면 두 번째는 아이콘만 보여 줘요 (이름은 운영 정보 영역과 툴팁에 있어요)
+  if (compact) return <span className="sigc is-ic" style={{ '--sc': m.color }} title={m.label} role="img" aria-label={m.label}><I aria-hidden="true" /></span>;
+  return <span className={`sigc ${size === 'lg' ? 'is-lg' : ''}`} style={{ '--sc': m.color }}><I aria-hidden="true" />{m.label}</span>;
+}
+// 숫자와 단위를 나눠서 보여 줘요 (숫자 강조)
+function splitMetric(k, v) {
+  const u = METRIC[k]?.unit;
+  if (u === 'won') return v >= 100000 ? [(Math.round(v / 1000) / 10).toLocaleString('ko-KR'), '만원'] : [Math.round(v).toLocaleString('ko-KR'), '원'];
+  if (u === '%') return [k === 'roas' ? Math.round(v).toLocaleString('ko-KR') : (Math.round(v * 10) / 10).toLocaleString('ko-KR'), '%'];
+  if (k === 'freq') return [(Math.round(v * 10) / 10).toFixed(1), '회'];
+  return [Math.round(v).toLocaleString('ko-KR'), u || ''];
+}
+function Num({ k, v }) {
+  if (v == null || Number.isNaN(v)) return <span className="lops-v is-na">미확인</span>;
+  const [n, u] = splitMetric(k, v);
+  return <span className="lops-v"><b>{n}</b><small>{u}</small></span>;
+}
+// 실제 일별 성과가 있을 때만 그려요
+function Spark({ pts, label }) {
+  const v = pts.filter((x) => x != null);
+  if (v.length < 3) return null;
+  const W = 64; const H = 22;
+  const mn = Math.min(...v); const mx = Math.max(...v); const rg = mx - mn || 1;
+  const xy = pts.map((x, i) => (x == null ? null : [(i / (pts.length - 1)) * W, H - 2 - ((x - mn) / rg) * (H - 4)])).filter(Boolean);
+  return (
+    <svg className="lspark" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+      <polyline points={xy.map((p) => p.join(',')).join(' ')} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={xy[xy.length - 1][0]} cy={xy[xy.length - 1][1]} r="2.2" fill="currentColor" />
+    </svg>
+  );
+}
+const md = (d) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
+// 관련 소재가 여러 개일 때: 겹친 카드 모양 (관련 소재 썸네일은 확보하지 않아서 그래픽으로만 보여 줘요)
+const Stack = () => <span className="lstack" aria-hidden="true"><i /><i /><i /></span>;
+
+function LibOps({ c, state }) {
   if (c.source === 'own') {
-    const p = creativePerf(state, c.id, rangeOf('7'));
+    const r = rangeOf('7');
+    const p = creativePerf(state, c.id, r);
     if (!p || !p.cur.spend) {
       return (
-        <div className="lperf is-own is-empty">
-          <PerfStatus id="collecting" />
-          <span className="lp-main">{c.made ? '아직 집행 전인 소재예요' : '성과 데이터 미확인'}</span>
-          <i>{c.made ? 'KRILL이 제작 · 집행하면 성과가 쌓여요' : '최근 7일 · 집행 기록 없음'}</i>
+        <div className="lops is-own is-empty">
+          <div className="lops-g">
+            <div className="lops-c"><span className="lops-k">ROAS</span><span className="lops-v is-na">수집 중</span></div>
+            <div className="lops-c"><span className="lops-k">구매 전환</span><span className="lops-v is-na">수집 중</span></div>
+          </div>
+          <div className="lops-f"><span className="c3">{c.made ? '아직 집행 전인 소재예요' : '최근 7일 집행 기록 없음'}</span></div>
+          <span className="lops-s">{c.made ? 'KRILL 제작 소재' : `최근 7일 · ${dataSource(state).replace(' 실제 성과', '')}`}</span>
         </div>
       );
     }
     const obj = OBJECTIVES[p.cams[0].objective] || OBJECTIVES.sales;
-    const d = obj.main === 'roas' ? changeP(p.cur.roas, p.prev.roas) : change(p.cur[obj.main], p.prev[obj.main]);
-    const collecting = ['collecting', 'hold'].includes(p.status);
+    const main = obj.main;
+    const sub = obj.subs[1] || obj.subs[0];
+    const d = main === 'roas' ? changeP(p.cur.roas, p.prev.roas) : change(p.cur[main], p.prev[main]);
+    const hold = ['collecting', 'hold'].includes(p.status);
+    const good = d == null || hold || Math.abs(d) < 0.5 ? 'flat' : (d > 0) === (METRIC[main].good !== 'down') ? 'up' : 'down';
+    const pts = daysIn(r).map((day) => { const t = perfSum(rowsIn(state, { from: day, to: day }, { cr: c.id })); return t.spend ? t[main] : null; });
     return (
-      <div className="lperf is-own">
-        <PerfStatus id={p.status} />
-        <span className="lp-main"><b>{METRIC[obj.main].label} {pval(obj.main, p.cur[obj.main])}</b><span> / {METRIC[obj.subs[1] || obj.subs[0]].label} {pval(obj.subs[1] || obj.subs[0], p.cur[obj.subs[1] || obj.subs[0]])}</span></span>
-        <span className="lp-d">{collecting || d == null ? '이전 기간과 비교할 데이터가 부족해요' : `이전 기간 대비 ${METRIC[obj.main].label} ${d > 0 ? '+' : ''}${d}${obj.main === 'roas' ? '%p' : '%'}`}</span>
-        <i>최근 7일 · {dataSource(state)}<button type="button" className="lp-cta" onClick={() => actions.openPerf({ tab: 'creatives', detail: { type: 'creative', id: c.id } })}>상세 성과 보기</button></i>
+      <div className="lops is-own">
+        <div className="lops-g">
+          <div className="lops-c is-main"><span className="lops-k">{METRIC[main].label}</span><Num k={main} v={p.cur[main]} /></div>
+          <div className="lops-c"><span className="lops-k">{METRIC[sub].label}</span><Num k={sub} v={p.cur[sub]} /></div>
+        </div>
+        <div className="lops-f">
+          <span className={`lops-d is-${good}`}>{hold || d == null ? '비교 데이터 부족' : `이전 대비 ${d > 0 ? '+' : ''}${d}${main === 'roas' ? '%p' : '%'}`}</span>
+          <Spark pts={pts} label={`최근 7일 ${METRIC[main].label} 추이`} />
+        </div>
+        <span className="lops-s">최근 7일 · {dataSource(state).replace(' 실제 성과', '')}</span>
       </div>
     );
   }
   const sg = extSignals(c);
+  const ok = extDataOk(c);
+  const has = (k) => sg.includes(k);
+  const sty = (k) => (has(k) ? { '--sc': SIGNAL_META[k].color } : undefined);
   return (
-    <div className="lperf is-ext">
-      <span className="pst is-neutral"><Radar aria-hidden="true" />{sg.length ? sg.slice(0, 2).map(signalLabel).join(' · ') : '운영 신호 미확인'}</span>
-      <span className="lp-main"><span>확인된 게재 기간 <b>{c.activeDays}일</b> / 관련 소재 <b>{c.variants}개</b></span></span>
-      <span className="lp-d">{SIG_DESC[sg[0]] || '아직 눈에 띄는 운영 신호가 없어요'}</span>
-      <i>공개 정보 기반 · 실제 성과 미확인<button type="button" className="lp-cta" onClick={() => actions.openPanel({ type: 'creative', creativeId: c.id, tab: 'analysis' })}>소재 분석 보기</button></i>
+    <div className="lops is-ext">
+      <div className="lops-g">
+        <div className={`lops-c ${has('long') ? 'is-sig' : ''}`} style={sty('long')}>
+          <span className="lops-k">{has('long') && <CalendarClock aria-hidden="true" />}게재 기간</span>
+          {c.activeDays != null ? <span className="lops-v"><b>{c.activeDays}</b><small>일</small></span> : <span className="lops-v is-na">확인 중</span>}
+        </div>
+        <div className={`lops-c ${has('expand') ? 'is-sig' : ''}`} style={sty('expand')}>
+          <span className="lops-k">{has('expand') && <Layers aria-hidden="true" />}관련 소재</span>
+          {c.variants != null ? <span className="lops-v"><b>{c.variants}</b><small>개</small>{has('expand') && <Stack />}</span> : <span className="lops-v is-na">확인 중</span>}
+        </div>
+      </div>
+      <div className="lops-f">
+        {!ok ? <span className="c3">운영 정보 확인 중</span>
+          : has('new') ? <span className="lops-sig" style={{ '--sc': SIGNAL_META.new.color }}><Sparkles aria-hidden="true" />최초 관찰 {md(c.registeredAt)}</span>
+            : has('repeat') ? <span className="lops-sig" style={{ '--sc': SIGNAL_META.repeat.color }}><Repeat aria-hidden="true" />반복 활용 {reuseCount(c)}회</span>
+              : !sg.length ? <span className="c3">별도 운영 신호 없음</span>
+                : <span className="c3">최초 관찰 {md(c.registeredAt)}</span>}
+      </div>
+      <span className="lops-s">공개 정보 · 실제 성과 아님</span>
     </div>
   );
 }
 
-const SIG_DESC = { long: '30일 넘게 계속 게재되고 있어요', expand: '같은 광고를 여러 버전으로 늘려 쓰고 있어요', new: '최근 2주 안에 처음 관찰된 광고예요', repeat: '같은 브랜드가 비슷한 소재를 반복해 쓰고 있어요', multi: '여러 광고 매체에 함께 게재되고 있어요' };
+// 빠른 필터 — 카드와 같은 아이콘 · 색
+const QF_META = {
+  all: { label: '전체' },
+  new: { sig: true }, expand: { sig: true }, long: { sig: true }, repeat: { sig: true },
+  win: { label: '위닝 소재', color: '#A26C0A', icon: Trophy },
+  improve: { label: '개선 필요', color: '#C0561A', icon: TriangleAlert },
+};
+const QF_BY_TAB = { own: ['all', 'win', 'improve'], ext: ['all', 'new', 'expand', 'long', 'repeat'] };
+const qfOf = (tab) => QF_BY_TAB[tab] || ['all', 'new', 'expand', 'long', 'repeat', 'win', 'improve'];
 
 function productName(c, state) {
   const p = c.source === 'own' ? creativePerf(state, c.id, rangeOf('7')) : null;
@@ -83,6 +161,7 @@ export function Library() {
   const EMPTY_F = { media: 'all', cat: 'all', fmt: 'all', date: 'all', source: 'all', ctype: 'all', appeal: 'all', hookt: 'all', pst: 'all', sig: 'all' };
   const [f, setF] = useState(EMPTY_F);
   const [sort, setSort] = useState('recent');
+  const [qf, setQf] = useState('all');
   const [sel, setSel] = useState([]);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
@@ -92,7 +171,7 @@ export function Library() {
     setLoading(true);
     const t = setTimeout(() => setLoading(false), 450);
     return () => clearTimeout(t);
-  }, [q, f, tab, sort, retry]);
+  }, [q, f, tab, sort, retry, qf]);
 
   // 자사 광고: 연결된 광고 계정의 소재 · KRILL로 만든 소재만 보여요 (처음 사용하는 사용자는 계정을 연결하면 생겨요)
   const ownVisible = (c) => c.made || ownCreativeIds(state).includes(c.id) || (acctOn(state, c.accountId) && WORKSPACES.some((w) => w.name === c.brand));
@@ -121,6 +200,9 @@ export function Library() {
       if (tab === 'ext' && f.sig !== 'all' && !extSignals(c).includes(f.sig)) return false;
       return true;
     });
+    // 빠른 필터: 여러 신호가 있는 광고는 해당하는 필터마다 나와요
+    const qcount = Object.fromEntries(qfOf(tab).map((id) => [id, r.filter((c) => qfMatch(c, id)).length]));
+    r = r.filter((c) => qfMatch(c, qfOf(tab).includes(qf) ? qf : 'all'));
     const roasOf = (c) => perfOf[c.id]?.cur.roas ?? -1;
     const cmp = {
       recent: (a, b) => (a.registeredAt < b.registeredAt ? 1 : -1),
@@ -132,8 +214,16 @@ export function Library() {
       long: (a, b) => b.activeDays - a.activeDays,
       variants: (a, b) => b.variants - a.variants,
     }[sortId];
-    return r.sort(cmp);
-  }, [q, f, tab, sortId, state.favorites, perfOf, pool.length, state.perf?.analyzed]);
+    return Object.assign(r.sort(cmp), { qcount });
+  }, [q, f, tab, sortId, state.favorites, perfOf, pool.length, state.perf?.analyzed, qf]);
+  function qfMatch(c, id) {
+    if (id === 'all') return true;
+    if (QF_META[id]?.sig) return c.source !== 'own' && extSignals(c).includes(id);
+    const st = c.source === 'own' ? perfOf[c.id]?.status : null;
+    if (id === 'win') return st === 'win';
+    if (id === 'improve') return st === 'decline' || st === 'fatigue';
+    return true;
+  }
 
   const setFilter = (k, v) => setF((o) => ({ ...o, [k]: v }));
   const active = [
@@ -146,7 +236,7 @@ export function Library() {
     tab === 'own' && f.pst !== 'all' && ['pst', OWN_FILTERS.find(([k]) => k === f.pst)[1]],
     tab === 'ext' && f.sig !== 'all' && ['sig', signalLabel(f.sig)],
   ].filter(Boolean);
-  const reset = () => { setF(EMPTY_F); setQ(''); };
+  const reset = () => { setF(EMPTY_F); setQ(''); setQf('all'); };
   const toggle = (id) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const openId = state.panel?.type === 'creative' ? state.panel.creativeId : null;
 
@@ -165,11 +255,28 @@ export function Library() {
           <div className="txt">
             <h1 className="h-page">광고 라이브러리</h1>
             <p>성과가 좋은 광고와 새로운 콘텐츠 기회를 발견하세요. AI가 광고를 분석하고 우리 제품에 맞는 광고로 발전시켜요.</p>
-            <span className="sample"><Info aria-hidden="true" />자사 광고는 실제 광고 성과를, 외부 광고는 공개 정보에 기반한 운영 신호를 제공해요.</span>
+            <div className="lnote">
+              {tab !== 'ext' && <span><ChartNoAxesCombined aria-hidden="true" /><b>자사 광고</b>연결된 광고 계정 · ATMS에서 확인한 실제 성과예요.</span>}
+              {tab !== 'own' && <span><Radar aria-hidden="true" /><b>외부 광고</b>공개 광고 라이브러리에서 확인한 운영 특징이에요. 실제 성과(ROAS · 전환)는 확인할 수 없고, 신호 색은 성과의 좋고 나쁨이 아니에요. 관련 소재 수는 원본을 포함한 같은 광고의 변형 수예요.</span>}
+            </div>
           </div>
         </div>
         <Tabs label="라이브러리 보기" value={tab} onChange={(t) => { setTab(t); setSel([]); }} tabs={[{ id: 'all', label: '전체 소재', count: counts.all }, { id: 'own', label: '자사 광고', count: counts.own }, { id: 'ext', label: '외부 광고', count: counts.ext }, { id: 'fav', label: '즐겨찾기', count: counts.fav }]} />
-        <div className="toolbar" style={{ marginTop: 16 }}>
+        <div className="lqf" role="group" aria-label="빠른 필터">
+          {qfOf(tab).map((id) => {
+            const m = QF_META[id];
+            const sm = m.sig ? SIGNAL_META[id] : null;
+            const I = sm ? SIG_ICON[sm.icon] : m.icon;
+            const color = sm ? sm.color : m.color;
+            const on = (qfOf(tab).includes(qf) ? qf : 'all') === id;
+            return (
+              <button key={id} type="button" className={`lqf-b ${on ? 'is-on' : ''}`} aria-pressed={on} style={color ? { '--sc': color } : undefined} onClick={() => setQf(id)}>
+                {I && <I aria-hidden="true" />}{sm ? sm.label : m.label}{!loading && <span className="lqf-n">{list.qcount?.[id] ?? 0}</span>}
+              </button>
+            );
+          })}
+        </div>
+        <div className="toolbar" style={{ marginTop: 12 }}>
           <div className="input-icon search">
             <Search aria-hidden="true" />
             <input className="input" type="search" placeholder="브랜드, 소재명, 카피로 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="광고 소재 검색" />
@@ -188,9 +295,10 @@ export function Library() {
           <span className="grow" />
           <Dropdown align="right" trigger={{ label: sorts.find((o) => o.id === sortId).label, aria: '정렬' }} items={sorts.map((o) => ({ ...o, checked: sortId === o.id }))} onSelect={setSort} />
         </div>
-        {(active.length > 0 || q) && (
+        {(active.length > 0 || q || qf !== 'all') && (
           <div className="fchips">
             <span className="t-cap c3">{loading ? '불러오는 중' : `${list.length}개 소재`}</span>
+            {qf !== 'all' && qfOf(tab).includes(qf) && <button className="fchip" onClick={() => setQf('all')} aria-label={`${QF_META[qf].sig ? SIGNAL_META[qf].label : QF_META[qf].label} 필터 해제`}>{QF_META[qf].sig ? SIGNAL_META[qf].label : QF_META[qf].label}<X aria-hidden="true" /></button>}
             {active.map(([k, v]) => <button key={k} className="fchip" onClick={() => setFilter(k, 'all')} aria-label={`${v} 필터 해제`}>{v}<X aria-hidden="true" /></button>)}
             <button className="btn-link" onClick={reset}><RotateCcw aria-hidden="true" />초기화</button>
           </div>
@@ -227,22 +335,32 @@ export function Library() {
               const isSel = sel.includes(c.id);
               const fav = state.favorites.includes(c.id);
               const FI = fmtIcon(c.format);
+              const own = c.source === 'own';
+              const pst = own ? perfOf[c.id] : null;
+              const sigs = own ? [] : extSignals(c).slice(0, 2);
+              const openDetail = () => actions.openPanel({ type: 'creative', creativeId: c.id, tab: 'overview' });
               return (
                 <article key={c.id} className={`lcard ${isSel ? 'is-sel' : ''}`} aria-label={`${c.brand} ${c.title}`}>
                   <div className="thumb" style={openId === c.id ? { borderColor: '#0038FF' } : undefined}>
                     <CreativeArt c={c} ratio="4:5" />
-                    <button className="open" onClick={() => actions.openPanel({ type: 'creative', creativeId: c.id, tab: 'overview' })} aria-label={`${c.brand} ${c.title} 상세 보기`} />
+                    <button className="open" onClick={openDetail} aria-label={`${c.brand} ${c.title} 상세 보기`} />
+                    <span className="lsig">{own ? <PerfStatus id={pst?.cur.spend ? pst.status : 'collecting'} /> : sigs.map((id, i) => <SigChip key={id} id={id} compact={i > 0} />)}</span>
                     <button className="sel" onClick={() => toggle(c.id)} aria-pressed={isSel} aria-label={isSel ? '선택 해제' : '소재 선택'}>{isSel ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}</button>
                     <button className={`fav ${fav ? 'on' : ''}`} onClick={() => actions.toggleFav(c.id)} aria-pressed={fav} aria-label={fav ? '저장 취소' : '저장'}><Bookmark fill={fav ? 'currentColor' : 'none'} aria-hidden="true" /></button>
                     <span className="fmt"><FI aria-hidden="true" />{c.format === '영상' ? secs(c.duration) : c.format === '카루셀' ? `1/${c.slides}` : c.ratio}</span>
+                    {own && pst?.cur.spend
+                      ? <button type="button" className="lhov" onClick={() => actions.openPerf({ tab: 'creatives', detail: { type: 'creative', id: c.id } })}>상세 성과 보기<ArrowRight aria-hidden="true" /></button>
+                      : <button type="button" className="lhov" onClick={() => actions.openPanel({ type: 'creative', creativeId: c.id, tab: 'analysis' })}>소재 분석 보기<ArrowRight aria-hidden="true" /></button>}
                   </div>
-                  <div className="meta">
-                    <b>{c.brand}<span className="lprod">{productName(c, state)}</span></b>
-                    <div className="ln"><MediaMark media={c.platform} />{c.platform} · {c.format} · {c.source === 'own' ? <span className="own">자사 광고</span> : '외부 광고'}</div>
-                    <div className="ln">등록 {fmtDate(c.registeredAt)}</div>
-                    <div className="ltags">{topTags(c.id, state.perf?.analyzed)?.map((t) => <span key={t}>{t}</span>) || <span className="is-pending">AI 분석 전</span>}</div>
-                  </div>
-                  <LibPerf c={c} state={state} actions={actions} />
+                  <button type="button" className="lbody" onClick={openDetail} aria-label={`${c.brand} ${c.title} 상세 보기`}>
+                    <span className="meta">
+                      <b>{c.brand}<span className="lprod">{productName(c, state)}</span></b>
+                      <span className="ln"><MediaMark media={c.platform} />{c.platform} · {c.format} · {own ? <span className="own">자사 광고</span> : '외부 광고'}</span>
+                      <span className="ln">등록 {fmtDate(c.registeredAt)}</span>
+                      <span className="ltags">{topTags(c.id, state.perf?.analyzed)?.slice(0, 2).map((t) => <span key={t}>{t}</span>) || <span className="is-pending">AI 분석 전</span>}</span>
+                    </span>
+                    <LibOps c={c} state={state} />
+                  </button>
                 </article>
               );
             })}
@@ -325,10 +443,11 @@ function PanelPerf({ c, state, actions }) {
     return (
       <>
         <div className="metrics">
-          <div className="metric"><div className="k">운영 신호</div><div className="v sm">{sg.length ? sg.map(signalLabel).join(' · ') : '미확인'}</div></div>
+          <div className="metric"><div className="k">운영 신호</div><div className="v sm lp-sigs">{sg.length ? sg.map((id) => <SigChip key={id} id={id} />) : extDataOk(c) ? '별도 운영 신호 없음' : '확인 중'}</div></div>
           <div className="metric"><div className="k">확인된 게재 기간</div><div className="v">{c.activeDays}일</div></div>
           <div className="metric"><div className="k">관련 소재</div><div className="v">{c.variants}개</div></div>
         </div>
+        <p className="t-cap c3" style={{ margin: '8px 0 0' }}>최초 관찰 {md(c.registeredAt)}{reuseCount(c) >= SIGNAL_RULES.repeatMin ? ` · 반복 활용 ${reuseCount(c)}회` : ''} · 관련 소재 수는 원본을 포함해요</p>
         <Note tone="neutral" icon={Info} style={{ marginTop: 10 }}>공개 정보 기반 · 실제 성과 미확인이에요. 오래 게재되거나 변형이 많아도 성과가 좋다는 뜻은 아니에요.</Note>
         <a className="btn btn-ghost btn-sm lp-src" href={c.platform === 'TikTok' ? `https://library.tiktok.com/ads?query=${encodeURIComponent(c.brand)}` : ['Google', 'YouTube'].includes(c.platform) ? `https://adstransparency.google.com/?region=KR&query=${encodeURIComponent(c.brand)}` : `https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=KR&q=${encodeURIComponent(c.brand)}`} target="_blank" rel="noreferrer noopener">공개 원본 광고 보기<ExternalLink aria-hidden="true" /></a>
       </>

@@ -3805,3 +3805,72 @@ button.dv-tick:focus-visible { outline: 2px solid var(--amber); outline-offset: 
   .envbar-frame .envbar-ic .env-ic { width: 28px; height: 28px; }
   .envh-need { height: 24px; padding: 0 8px; font-size: 11.5px; }
 }
+
+/* ---------- 광고 라이브러리: 운영 신호 · 숫자 중심 카드 ---------- */
+.lnote { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.lnote span { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; color: var(--t2); line-height: 1.5; }
+.lnote svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--t3); }
+.lnote b { font-weight: 600; color: var(--t1); margin-right: 4px; white-space: nowrap; flex: none; }
+.lqf { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 16px; }
+.lqf-b { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; font-weight: 500; color: var(--t1); white-space: nowrap; flex: none; }
+.lqf-b svg { width: 15px; height: 15px; color: var(--sc, var(--t2)); }
+.lqf-n { font-size: 12px; color: var(--t3); font-variant-numeric: tabular-nums; }
+.lqf-b:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.lqf-b.is-on { box-shadow: inset 0 0 0 1.5px var(--sc, var(--ink)); background: color-mix(in srgb, var(--sc, #17191e) 8%, #fff); color: var(--sc, var(--ink)); font-weight: 600; }
+.lqf-b.is-on .lqf-n { color: inherit; }
+.lqf-b:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.lsig { position: absolute; top: 8px; left: 8px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; pointer-events: none; max-width: calc(100% - 76px); }
+.sigc { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px 0 6px; border-radius: 6px; background: rgba(255, 255, 255, .95); color: var(--sc); font-size: 11px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 2px rgba(8, 15, 36, .1); }
+.sigc svg { width: 12px; height: 12px; flex: none; }
+.sigc.is-ic { width: 22px; padding: 0; justify-content: center; }
+.sigc.is-lg { height: 26px; font-size: 12px; padding: 0 9px 0 8px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sc) 30%, #fff); }
+.lsig .pst { height: 22px; font-size: 11px; box-shadow: 0 1px 2px rgba(8, 15, 36, .1); }
+.lsig .pst.is-neutral { background: rgba(255, 255, 255, .95); }
+.lp-sigs { display: flex; flex-wrap: wrap; gap: 4px; }
+.lcard .sel { left: auto; right: 42px; }
+.lhov { position: absolute; right: 8px; bottom: 8px; height: 26px; padding: 0 8px 0 10px; border-radius: 6px; border: 0; background: #fff; color: var(--ink); font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 3px; opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s; cursor: pointer; box-shadow: 0 2px 8px rgba(8, 15, 36, .14); font-family: inherit; }
+.lhov svg { width: 12px; height: 12px; }
+.lcard:hover .lhov, .lhov:focus-visible { opacity: 1; transform: none; }
+.lhov:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+@media (hover: none) { .lhov { display: none; } }
+.lbody { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 10px; border-radius: 12px; min-width: 0; }
+.lbody:focus-visible { outline: 2px solid var(--action); outline-offset: 3px; }
+.lbody .meta { display: block; min-width: 0; }
+.lbody .ltags { flex-wrap: nowrap; overflow: hidden; height: 20px; }
+.lbody .ltags span { flex: none; }
+.lbody:hover .lops { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.lops { display: flex; flex-direction: column; gap: 6px; padding: 10px 11px; border-radius: 12px; background: #f7f7f5; height: 118px; box-sizing: border-box; transition: box-shadow .12s; }
+.lops-g { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.lops-c { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.lops-k { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--t3); white-space: nowrap; }
+.lops-k svg { width: 13px; height: 13px; color: var(--sc); flex: none; }
+.lops-v { display: inline-flex; align-items: baseline; gap: 2px; color: var(--ink); white-space: nowrap; min-height: 26px; }
+.lops-v b { font-size: 22px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.lops-v small { font-size: 13px; font-weight: 600; color: var(--t2); }
+.lops-v.is-na { font-size: 13px; color: var(--t3); font-weight: 500; align-items: center; }
+.lops-c.is-sig .lops-k { color: var(--sc); font-weight: 600; }
+.lops-c.is-sig .lops-v b, .lops-c.is-sig .lops-v small { color: var(--sc); }
+.lops-c.is-main .lops-k { color: var(--t2); font-weight: 600; }
+.lstack { display: inline-block; position: relative; width: 24px; height: 16px; margin-left: 6px; align-self: center; flex: none; }
+.lstack i { position: absolute; top: 1px; width: 11px; height: 14px; border-radius: 3px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--sc); }
+.lstack i:nth-child(1) { left: 0; opacity: .4; }
+.lstack i:nth-child(2) { left: 6px; opacity: .7; }
+.lstack i:nth-child(3) { left: 12px; background: color-mix(in srgb, var(--sc) 20%, #fff); }
+.lops-f { margin-top: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 22px; min-width: 0; }
+.lops-sig { display: inline-flex; align-items: center; gap: 4px; color: var(--sc); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lops-sig svg { width: 13px; height: 13px; flex: none; }
+.lops-f .c3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lops-s { font-size: 11px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lops-d { font-weight: 600; white-space: nowrap; }
+.lops-d.is-up { color: var(--success-t); }
+.lops-d.is-down { color: #b4501a; }
+.lops-d.is-flat { color: var(--t3); font-weight: 500; }
+.lspark { color: var(--ink-2); flex: none; margin-left: auto; }
+@media (max-width: 640px) {
+  .lqf { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -16px; margin-right: -16px; padding: 0 16px; }
+  .lqf::-webkit-scrollbar { display: none; }
+  .lops { height: 112px; padding: 9px 10px; }
+  .lops-v b { font-size: 20px; }
+  .lops-k { font-size: 11.5px; }
+  .lspark { width: 48px; }
+}

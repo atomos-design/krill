@@ -261,7 +261,7 @@ export const CREATIVES = [
   },
   {
     id: 'e5', source: 'external', brand: '코지룸', title: '무드 디퓨저 · 퇴근 후 휴식',
-    platform: 'YouTube', category: '리빙', format: '영상', ratio: '16:9', duration: 45, registeredAt: '2026-09-30', activeDays: 71, variants: 2,
+    platform: 'YouTube', category: '리빙', format: '영상', ratio: '16:9', duration: 45, registeredAt: '2026-09-30', activeDays: 71, variants: 2, reruns: 3,
     scene: 'living', palette: { bg: '#e6e2da', bg2: '#d3ccbf', obj: '#f7f4ee', accent: '#6b5b45', ink: '#2b241b' }, hook: ['퇴근 후', '10분의 휴식'],
     analysis: {
       summary: '퇴근 후 집에 돌아온 순간부터 디퓨저를 켜고 쉬는 장면까지 이어지는 무드형 영상이에요. 제품 설명보다 분위기를 전달해요.',
@@ -358,7 +358,7 @@ export const CREATIVES = [
   },
   {
     id: 'e10', source: 'external', brand: '비비드', title: '롱래스팅 쿠션 · 마스크 테스트',
-    platform: 'Meta', category: '뷰티', format: '영상', ratio: '9:16', duration: 27, registeredAt: '2026-11-15', activeDays: 25, variants: 7,
+    platform: 'Meta', category: '뷰티', format: '영상', ratio: '9:16', duration: 27, registeredAt: '2026-11-15', activeDays: 25, variants: 7, reruns: 2,
     scene: 'makeup', palette: { bg: '#f8e1e4', bg2: '#f0c4ca', obj: '#ffffff', accent: '#c2425a', ink: '#3d0f18' }, hook: ['마스크에도', '묻어나지 않는'],
     analysis: {
       summary: '쿠션을 바른 뒤 마스크를 썼다 벗는 테스트 장면이 중심인 증명형 영상이에요. 변형 소재가 많아 메시지를 여러 버전으로 실험하는 것으로 보여요.',
@@ -400,7 +400,7 @@ export const CREATIVES = [
   },
   {
     id: 'e12', source: 'external', brand: '하루새벽', title: '숙면 베개 · 4단계 높이',
-    platform: 'Meta', category: '리빙', format: '카루셀', ratio: '4:5', slides: 4, registeredAt: '2026-10-28', activeDays: 43, variants: 2,
+    platform: 'Meta', category: '리빙', format: '카루셀', ratio: '4:5', slides: 4, registeredAt: '2026-10-28', activeDays: 43, variants: 2, reruns: 4,
     scene: 'pillow', palette: { bg: '#e8e6f3', bg2: '#d2cfe8', obj: '#ffffff', accent: '#4f46a5', ink: '#1d1940' }, hook: ['내 목에 맞게', '높이를 조절해요'],
     analysis: {
       summary: '베개 높이 조절 단계를 한 장씩 설명하는 기능형 카루셀이에요. 수면 자세별 추천 높이를 제시해요.',
