@@ -549,7 +549,7 @@ export function StartPicker() {
               </button>
             ))}
           </div>
-          <p className="onb-note">설정의 '온보딩부터 다시 시작'에서 언제든 다시 고를 수 있어요.</p>
+          <p className="onb-note">설정에서 언제든 처음 사용자 · 숙련된 사용자 화면으로 다시 시작할 수 있어요.</p>
         </section>
       </main>
     </div>

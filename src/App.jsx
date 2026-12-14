@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import {
   SquarePen, MessageSquare, LayoutGrid, Megaphone, ListChecks, Link2, Bell, Settings, PanelLeftClose, PanelLeftOpen, RotateCcw, Info, Pause,
   Menu, MessageSquareMore, PenLine, LogOut, ListTodo, MonitorPlay, FolderKanban, Store, CircleAlert, CircleCheck, TriangleAlert, CircleX, Monitor, Tablet, Smartphone, Maximize2, X, Ban, Trash2, ChevronLeft, SlidersHorizontal, Lock, PlayCircle, Forward, ShieldCheck, Pencil, Undo2, UserRound, Eye, Users, UserPlus, Clock, Puzzle, CreditCard,
-  AlarmClock,
+  AlarmClock, Sparkles,
 } from 'lucide-react';
 import { G, InstCtx, store, useStore, MAIN, threadOf, memberOf, nameOf, prefOf, canAct, targetTitle, projectOfCampaignId } from './store.jsx';
 import { BpCtx, bpOf, Button, IconButton, Modal, Note, Dropdown, Tooltip, useBreakpoint, Seg, Decision } from './ui.jsx';
@@ -41,10 +41,8 @@ const SETTINGS_MENU = [
   { id: 'billing', label: '플랜 및 사용량', icon: CreditCard },
   { id: 'routine', label: '업무 루틴', icon: AlarmClock },
   { id: 'aiName', label: 'AI 이름 바꾸기', icon: PenLine },
-  { id: 'restartOnb', label: '온보딩부터 다시 시작', icon: RotateCcw },
-  { id: 'dive', label: '온보딩 화면 보기', icon: PlayCircle },
-  { id: 'demo', label: '예시 대화 불러오기', icon: MessageSquareMore },
-  { id: 'reset', label: '대화 처음부터 시작', icon: Trash2 },
+  { id: 'restartOnb', label: '처음 사용자 화면으로 시작', icon: Sparkles },
+  { id: 'startPro', label: '숙련된 사용자 화면으로 시작', icon: MonitorPlay },
   { id: 'logout', label: '로그아웃', icon: LogOut },
 ];
 const runSettings = (actions, id) => (id === 'dive' ? actions.showDive() : id === 'logout' ? actions.signOut() : id === 'billing' ? actions.openBilling({ tab: 'plan' }) : id === 'routine' ? actions.openRoutine({ tab: 'settings', briefId: null }) : actions.setModal({ type: id }));
@@ -186,6 +184,12 @@ function useInstance(id, initialBp, initialUser = 'u1') {
       switchUser: (uid, msgId) => { setModal(null); setToasts([]); upd({ userId: uid, convId: threadOf(uid), route: 'chat', panel: null, navOpen: false, focusMsg: msgId ? { id: msgId, n: Date.now() } : null }); },
       startOnboarding: () => { G.startOnboarding(); upd({ route: 'chat', panel: null, navOpen: false, focusMsg: null }); },
       restartOnboarding: () => { setModal(null); setToasts([]); G.restartOnboarding(); upd({ userId: 'u1', convId: threadOf('u1'), route: 'chat', panel: null, navOpen: false, diveDemo: false, diveStart: 0, focusMsg: null }); },
+      // 설정 > 처음 사용자 화면 · 숙련된 사용자 화면으로 바로 시작
+      startAs: (mode) => {
+        setModal(null); setToasts([]);
+        if (mode === 'pro') G.startAs('pro'); else { G.restartOnboarding(); G.startAs('new'); }
+        upd({ userId: 'u1', convId: threadOf('u1'), route: 'chat', panel: null, navOpen: false, diveDemo: false, diveStart: 0, focusMsg: null });
+      },
       setWork: (patch) => { G.setWork(patch, uiRef.current.userId); toast(`업무 진행 방식을 바꿨어요 · ${workSummary(prefOf(store.get(), uiRef.current.userId))}`, 'info'); },
     };
     return A;
@@ -497,8 +501,8 @@ function SettingsModal() {
           <WorkPrefsForm value={draft} onChange={setDraft} primaryCopy />
           <p className="t-cap c3" style={{ margin: '10px 0 0' }}>설정한 조건 밖의 광고비 집행과 추가 결제는 어떤 설정에서도 먼저 여쭤봐요.</p>
           <div className="restart-row">
-            <span className="grow"><b>처음부터 다시 설정하기</b><span>온보딩 화면부터 다시 보고, 업무 진행 방식을 다시 정해요.</span></span>
-            <Button variant="secondary" size="sm" icon={RotateCcw} onClick={() => actions.setModal({ type: 'restartOnb' })}>온보딩부터 다시 시작</Button>
+            <span className="grow"><b>처음부터 다시 설정하기</b><span>처음 사용자 화면으로 돌아가 온보딩부터 다시 보고, 업무 진행 방식을 다시 정해요.</span></span>
+            <Button variant="secondary" size="sm" icon={RotateCcw} onClick={() => actions.setModal({ type: 'restartOnb' })}>처음 사용자 화면으로 시작</Button>
           </div>
         </section>
         <section>
@@ -525,9 +529,8 @@ function SettingsModal() {
           <h3 className="h-card" style={{ marginBottom: 4 }}>데이터</h3>
           <p className="c2" style={{ margin: '0 0 12px' }}>KRILL과의 대화는 하나로 이어지고, 이 브라우저에 저장돼요.</p>
           <div className="row-wrap">
-            <Button variant="secondary" icon={RotateCcw} onClick={() => actions.setModal({ type: 'reset' })}>대화 처음부터 시작</Button>
-            <Button variant="secondary" icon={MessageSquare} onClick={() => actions.setModal({ type: 'demo' })}>예시 대화 불러오기</Button>
-            <Button variant="ghost" icon={PlayCircle} onClick={actions.showDive}>온보딩 화면 보기</Button>
+            <Button variant="secondary" icon={Sparkles} onClick={() => actions.setModal({ type: 'restartOnb' })}>처음 사용자 화면으로 시작</Button>
+            <Button variant="secondary" icon={MonitorPlay} onClick={() => actions.setModal({ type: 'startPro' })}>숙련된 사용자 화면으로 시작</Button>
           </div>
         </section>
       </div>
@@ -725,7 +728,8 @@ function ModalRoot() {
     case 'settings': return <SettingsModal />;
     case 'stopProject': return confirm('프로젝트를 중단할까요?', STOP_PROJECT_TEXT(state, modal.projectId), '프로젝트 중단', () => { actions.closeModal(); G.stopProject(modal.projectId, state.userId); actions.toast('프로젝트를 중단했어요. 다른 프로젝트는 계속 진행해요.', 'info'); });
     case 'stopJob': { const j = state.jobs?.[modal.jobId]; return confirm(j?.driven ? '업무를 취소할까요?' : '업무를 중단할까요?', stopJobText(state, modal.jobId), j?.driven ? '업무 취소' : '업무 중단', () => { actions.closeModal(); G.stopJob(modal.jobId, state.userId); actions.toast(`'${j?.title}' 업무를 ${j?.driven ? '취소' : '중단'}했어요.`, 'info'); }, true); }
-    case 'restartOnb': return confirm('온보딩부터 다시 시작할까요?', '첫 화면부터 다시 보고, 업무 진행 방식도 다시 정해요. 지금까지의 대화, 맡긴 업무, KRILL이 만든 캠페인과 실행 내역은 사라져요.', '온보딩부터 시작', actions.restartOnboarding, true);
+    case 'restartOnb': return confirm('처음 사용자 화면으로 시작할까요?', '심해 탐험 온보딩부터 다시 시작해요. 지금까지의 대화, 맡긴 업무, KRILL이 만든 캠페인과 실행 내역, 업무 루틴과 브리핑 기록은 사라져요.', '처음 사용자로 시작', () => actions.startAs('new'), true);
+    case 'startPro': return confirm('숙련된 사용자 화면으로 시작할까요?', '지난 대화와 진행 중인 프로젝트, Pro 플랜, 업무 루틴과 브리핑 기록이 채워진 상태로 바로 시작해요. 지금까지의 대화와 맡긴 업무는 이 내용으로 바뀌어요.', '숙련된 사용자로 시작', () => actions.startAs('pro'), true);
     case 'reset': return confirm('대화를 처음부터 시작할까요?', 'KRILL과 나눈 대화, 맡긴 업무, KRILL이 만든 캠페인과 실행 내역이 모두 사라져요. 업무 진행 방식 설정은 그대로 남아요.', '처음부터 시작', actions.resetAll, true);
     case 'handoff': return <HandoffModal target={modal.target} />;
     case 'hoApprove': return <HoApprove id={modal.id} />;

@@ -790,7 +790,7 @@ function AutonomyMsg() {
       </div>
       <div className="mcard-f">
         <Button size="sm" variant="secondary" icon={Settings} onClick={() => actions.setModal({ type: 'settings' })}>설정에서 바꾸기</Button>
-        <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => actions.setModal({ type: 'restartOnb' })}>온보딩부터 다시 시작</Button>
+        <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => actions.setModal({ type: 'restartOnb' })}>처음 사용자 화면으로 시작</Button>
       </div>
     </div>
   );
