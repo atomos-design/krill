@@ -223,7 +223,7 @@ export function WorkDetailPanel({ workId }) {
   const uniq = (xs) => xs.filter((j, i) => xs.findIndex((y) => y.agent === j.agent && y.title === j.title) === i);
   const nowLine = w.type === 'batch' ? (w.detail || WORK_ST[w.st].label) : w.st === 'running' && live.length ? `${uniq(live).slice(0, 2).map((j) => `${AGENTS[j.agent]?.name} ${j.title}`).join(' · ')}${uniq(live).length > 2 ? ` 외 ${uniq(live).length - 2}개` : ''} 진행 중` : w.st === 'done' ? `${w.detail && w.detail !== '완료' ? `${w.detail} · ` : ''}모든 업무를 마쳤어요` : w.detail || WORK_ST[w.st].label;
   const firstJob = jobs.find((j) => ['ask', 'running'].includes(j.status)) || jobs[0];
-  const toBack = () => actions.openWork({ projectId: w.projectId || firstJob?.projectId || null, jobId: jobs.length === 1 ? jobs[0].id : null, batchId: w.batchId || null });
+  const toBack = () => actions.openWork({ projectId: w.projectId || firstJob?.projectId || null, jobId: null, batchId: w.batchId || null, workId: w.id, view: 'flow' });
   const toChat = (msgId) => actions.openConvKeep(msgId);
   const requester = w.requestBy === 'ai' ? 'Scout' : w.requestBy === 'team' ? `${memberOf(w.fromId)?.name || '팀원'}님` : memberOf(state.userId)?.name || '나';
   const save = () => { const v = val.trim(); G.workMeta(w.id, { name: v && v !== w.autoTitle ? v : '' }); setEdit(false); };

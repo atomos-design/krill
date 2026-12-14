@@ -10,6 +10,7 @@ import { Logo, LogoMark, Wordmark } from './brand.jsx';
 import { USER, TEAM } from './data.js';
 import { won, clone } from './utils.js';
 import { RecentWorks, WorkDetailPanel, WorksPanel } from './worksui.jsx';
+import { FlowTests } from './flowui.jsx';
 import { ChatView, TaskStrip, RecentTasks, NotificationsPanel, PickAccount, PickAttach, MoreMenu, ChoiceList, myNotis, handoffBrief, RichText, hasWork, WorkPrefsForm } from './chat.jsx';
 import { Dive, OnbGate, AiNameModal, StartPicker } from './onboarding.jsx';
 import { modeOf, normWork, workSummary, workErrors } from './autonomy.js';
@@ -53,7 +54,7 @@ const runSettings = (actions, id) => (id === 'dive' ? actions.showDive() : id ==
 
 // ---------- per-device UI instance ----------
 function useInstance(id, initialBp, initialUser = 'u1') {
-  const [ui, setUi] = useState(() => ({ route: 'chat', convId: threadOf(initialUser), userId: initialUser, focusMsg: null, panel: null, navOpen: false, sidebarCollapsed: false, composer: { attachments: [], accountId: null, preset: null, focus: 0 }, workProject: null, workJob: null, workTab: null, diveDemo: (() => { try { return location.hash === '#onboarding'; } catch (e) { return false; } })() }));
+  const [ui, setUi] = useState(() => ({ route: 'chat', convId: threadOf(initialUser), userId: initialUser, focusMsg: null, panel: null, navOpen: false, sidebarCollapsed: false, composer: { attachments: [], accountId: null, preset: null, focus: 0 }, ...(() => { try { const c = JSON.parse(localStorage.getItem('krill-work-ctx') || 'null'); return { workProject: c?.projectId || null, workWork: c?.workId || null }; } catch (e) { return { workProject: null, workWork: null }; } })(), workJob: null, workTab: null, diveDemo: (() => { try { return location.hash === '#onboarding'; } catch (e) { return false; } })() }));
   const uiRef = useRef(ui);
   uiRef.current = ui;
   const bpRef = useRef(initialBp);
@@ -116,7 +117,16 @@ function useInstance(id, initialBp, initialUser = 'u1') {
       setNavOpen: (v) => upd({ navOpen: v }),
       showDive: () => { setModal(null); upd({ diveDemo: true, navOpen: false }); },
       // 에이전트 업무 확인: projectId를 생략하면 지금 고른 프로젝트를 유지해요
-      openWork: ({ projectId, jobId, batchId } = {}) => { setModal(null); setToasts((t) => t.filter((x) => !x.noti)); upd((u) => ({ route: 'work', panel: null, navOpen: false, workProject: projectId === undefined ? u.workProject : projectId, workBatch: batchId === undefined ? u.workBatch : batchId, workJob: jobId || null })); },
+      openWork: ({ projectId, jobId, batchId, workId, view } = {}) => {
+        setModal(null); setToasts((t) => t.filter((x) => !x.noti));
+        upd((u) => {
+          const workProject = projectId === undefined ? u.workProject : projectId;
+          const workWork = workId !== undefined ? workId : projectId !== undefined && projectId !== u.workProject ? null : u.workWork;
+          // 새로고침 뒤에도 보던 프로젝트 · 상위 업무로 돌아와요
+          try { localStorage.setItem('krill-work-ctx', JSON.stringify({ projectId: workProject || null, workId: workWork || null })); } catch (e) { /* noop */ }
+          return { route: 'work', panel: null, navOpen: false, workProject, workWork, workBatch: batchId === undefined ? u.workBatch : batchId, workJob: jobId || null, ...(view ? { workViewReq: { v: view, n: Date.now() } } : {}) };
+        });
+      },
       hideDive: () => upd({ diveDemo: false }),
       // 온보딩: 브랜드 경험 → 로그인 → 개인화
       finishBrand: () => { G.finishBrand(); upd({ diveStart: 0, route: 'chat', panel: null }); },
@@ -527,6 +537,7 @@ function SettingsModal() {
           </div>
           <RoutineTests />
           <PerfTests />
+          <FlowTests />
           <label className="check" style={{ marginTop: 16 }}><input type="checkbox" checked={s.libraryError} onChange={(e) => actions.setSettings({ libraryError: e.target.checked })} />광고 소재 탐색 · 라이브러리 오류 상태로 보기</label>
         </section>
         <section>

@@ -4,7 +4,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import {
   ArrowLeft, MonitorPlay, Pause, Play, CircleStop, MousePointer2, Undo2, LayoutGrid, List, ShieldCheck, CircleCheck, CircleAlert, Clock, Eye,
   Lightbulb, FileText, Image as ImageIcon, BarChart3, Link2, Check, X, Info, Lock, Coins, RotateCcw, ChevronRight, Activity, Camera, Radio, Sparkles,
-  Pencil, Ban, ListChecks, Inbox, FolderKanban, Undo, Hand, MessageSquare, Search, Maximize2,
+  Pencil, Ban, ListChecks, Inbox, FolderKanban, Undo, Hand, MessageSquare, Search, Maximize2, Workflow,
 } from 'lucide-react';
 import { G, useStore, accountById, threadOf, nameOf, memberOf, prefOf, ownerOf } from './store.jsx';
 import { JOB_LIVE, JOB_WAIT, JOB_ASK, JOB_END, planOf, busyOf, occupies } from './store.jsx';
@@ -21,6 +21,12 @@ import { PluginMark } from './pluginsui.jsx';
 import { ScoutIcon, oppKind, OPP_KIND } from './scouticons.jsx';
 import { jobCredit, fmtCr, available as creditAvail } from './billing.js';
 import { workOfJob } from './works.js';
+import { FlowArea, FlowProjects } from './flowui.jsx';
+import { worksOfProject, flowJobsOf, buildGraph, summarize, stageLong, waitInfo as flowWait, nodeSt as flowSt, NODE_ST } from './flow.js';
+import { workOfProject } from './works.js';
+// 에이전트 업무 보기 방식 (플로우 · 그리드 · 목록) — 마지막으로 고른 방식을 기억해요
+const VIEW_KEY = 'krill-work-view';
+const loadView = () => { try { const v = localStorage.getItem(VIEW_KEY); return ['flow', 'grid', 'list'].includes(v) ? v : null; } catch (e) { return null; } };
 
 export const PROJECT_PROMPT = '비타C 토너 패드 신제품 광고 소재 5개 만들고 광고 세팅까지 준비해 줘';
 
@@ -210,10 +216,17 @@ export function ProjectMsg({ m }) {
   const c = countJobs(jobs);
   const cap = planOf(state).slots;
   const agents = WORK_ORDER.filter((a) => jobs.some((j) => j.agent === a));
+  // 상위 업무 요약: 완료 과업 수 · 현재 단계 · 최초 대기 원인 (에이전트 업무 플로우와 같은 계산)
+  const wk = workOfProject(state, pr.id);
+  const fj = flowJobsOf(state, pr.id, wk?.id);
+  const fs = fj.length ? summarize(buildGraph(fj), fj) : null;
+  const top = fs?.blockers[0];
   return (
     <div className={`mcard proj ps-${pr.status}`} aria-live="polite">
-      <div className="mcard-h"><FolderKanban aria-hidden="true" /><b className="ellipsis">{pr.title}</b><span className="grow" /><StatusBadge map={PROJECT_STATUS} status={pr.status} /></div>
+      <div className="mcard-h"><FolderKanban aria-hidden="true" /><b className="ellipsis">{wk?.title || pr.title}</b><span className="grow" /><StatusBadge map={PROJECT_STATUS} status={pr.status} /></div>
       <div className="mcard-b">
+        {fs && <p className="pj-sum"><span className="c3">{pr.brand} · {pr.product}</span> · 완료 과업 <b>{fs.done}/{fs.counted}</b> · 현재 단계 <b>{fs.stage ? stageLong(fs.stage) : '모든 과업 완료'}</b></p>}
+        {top && <p className={`pj-block ${flowWait(top.job)?.mode === 'user' ? 'is-user' : ''}`}><CircleAlert aria-hidden="true" />{AGENTS[top.job.agent].name}의 {top.job.title} {NODE_ST[flowSt(top.job)].label}{top.affected.length ? ` · 후속 과업 ${top.affected.length}개 대기` : ''}</p>}
         <CountLine c={c} />
         <ul className="pj-l">
           {agents.map((a) => {
@@ -241,7 +254,8 @@ export function ProjectMsg({ m }) {
         <span className="t-cap c3">마지막 업데이트 {ago(pr.updatedAt)}</span>
         <span className="grow" />
         {pr.status === 'needs_approval' && pr.approvalMsgId && <Button size="sm" variant="secondary" icon={ShieldCheck} onClick={() => actions.openConv(pr.convId, { msgId: pr.approvalMsgId })}>승인 카드로 이동</Button>}
-        <Button size="sm" variant="primary" icon={MonitorPlay} onClick={() => actions.openWork({ projectId: pr.id })}>에이전트 업무 확인</Button>
+        {wk && <Button size="sm" variant="secondary" icon={ListChecks} onClick={() => actions.openWorkItem(wk.id, null)}>업무 진행 상황 보기</Button>}
+        <Button size="sm" variant="primary" icon={MonitorPlay} onClick={() => actions.openWork({ projectId: pr.id, workId: wk?.id || null, view: 'flow' })}>에이전트 업무 확인</Button>
       </div>
     </div>
   );
@@ -1126,7 +1140,7 @@ export function ToolScreen({ j, mode = 'live', interactive = false }) {
   );
 }
 // 고정 크기로 그리고 컨테이너 폭에 맞춰 축소 · 확대해요
-function Scaled({ w = 640, h = 400, children, className = '' }) {
+export function Scaled({ w = 640, h = 400, children, className = '' }) {
   const ref = useRef(null);
   const [k, setK] = useState(0.5);
   useLayoutEffect(() => {
@@ -1145,8 +1159,8 @@ function Scaled({ w = 640, h = 400, children, className = '' }) {
 }
 
 // ---------- Back Stage: 에이전트 업무 확인 ----------
-const modeOf = (j) => (!TOOLS[j.tool]?.live ? 'activity' : JOB_LIVE.includes(j.status) || j.status === 'user_control' ? 'live' : 'snapshot');
-const MODE_LABEL = { live: 'Live', snapshot: '스냅샷', activity: '활동 기록' };
+export const modeOf = (j) => (!TOOLS[j.tool]?.live ? 'activity' : JOB_LIVE.includes(j.status) || j.status === 'user_control' ? 'live' : 'snapshot');
+export const MODE_LABEL = { live: 'Live', snapshot: '스냅샷', activity: '활동 기록' };
 function ControlState({ j }) {
   if (j.status === 'user_control') return <span className="cs cs-user"><i />사용자 제어 중</span>;
   if (j.takeReq) return <span className="cs cs-req"><i />직접 제어 요청됨</span>;
@@ -1163,7 +1177,7 @@ function dependents(state, j) {
   walk(j.id);
   return [...out].map((x) => state.jobs[x]).filter((x) => !JOB_END.includes(x.status));
 }
-function Controls({ j, size = 'sm', full }) {
+export function Controls({ j, size = 'sm', full }) {
   const { state, actions } = useStore();
   const me = state.userId;
   const tool = TOOLS[j.tool];
@@ -1201,7 +1215,7 @@ function Controls({ j, size = 'sm', full }) {
 // 지금 움직이지 않는 업무는 이유를 화면 위에 보여 줘요 (기다리는 중 · 일시정지)
 const iga = (id) => { const a = AGENTS[id]; return `${a.name}${josa(a.ko || a.name, '이', '가').slice((a.ko || a.name).length)}`; };
 const eul = (id) => { const a = AGENTS[id]; return `${a.name}${josa(a.ko || a.name, '을', '를').slice((a.ko || a.name).length)}`; };
-function StatusVeil({ j, compact }) {
+export function StatusVeil({ j, compact }) {
   const { state } = useStore();
   let icon; let title; let sub;
   if (j.status === 'queued' && j.waitKind === 'slot') {
@@ -1212,7 +1226,11 @@ function StatusVeil({ j, compact }) {
     const dep = j.deps.map((x) => state.jobs[x]).find((d) => d && !['done', 'partial'].includes(d.status));
     icon = dep ? <AgentAvatar id={dep.agent} size={compact ? 26 : 32} /> : <Clock aria-hidden="true" />;
     title = dep ? `${eul(dep.agent)} 기다리는 중` : '곧 시작해요';
-    sub = j.waitReason || '선행 업무가 끝나면 바로 시작해요';
+    // 직접 기다리는 과업 너머의 최초 원인 (일시정지 · 확인 필요 · 실패)을 찾아 함께 보여 줘요
+    let root = dep;
+    for (let n = 0; root && root.status === 'queued' && n < 8; n += 1) root = root.deps.map((x) => state.jobs[x]).find((d) => d && !['done', 'partial'].includes(d.status)) || null;
+    const hard = root && root.id !== dep?.id && ['paused', 'failed', 'needs_input', 'needs_approval', 'user_control'].includes(root.status);
+    sub = hard ? `최초 원인 · ${AGENTS[root.agent].name}의 ${root.title} ${JOB_STATUS[root.status]?.label || ''}` : j.waitReason || '선행 업무가 끝나면 바로 시작해요';
   } else if (j.status === 'paused') {
     icon = <span className="veil-ic"><Pause aria-hidden="true" /></span>;
     title = '일시정지됨';
@@ -1534,7 +1552,12 @@ export function WorkMonitor() {
   const pid = state.workProject && state.projects[state.workProject] ? state.workProject : 'all';
   const [filter, setFilter] = useState('all');
   const [agent, setAgent] = useState('all');
-  const [view, setView] = useState('grid');
+  const [view, setViewS] = useState(() => loadView() || 'flow');
+  const setView = (v) => { setViewS(v); try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* noop */ } };
+  // 프로젝트 · 채팅 · 최근 업무에서 '에이전트 업무 확인'으로 오면 그 프로젝트의 플로우를 보여 줘요
+  useEffect(() => { if (state.workViewReq?.v) setViewS(state.workViewReq.v); }, [state.workViewReq?.n]);
+  const pworks = pid !== 'all' ? worksOfProject(state, pid) : [];
+  const wid = pworks.some((w) => w.id === state.workWork) ? state.workWork : (pworks.find((w) => w.id === `w_p_${pid}` || (state.projects[pid]?.batchId && w.id === `w_b_${state.projects[pid].batchId}`)) || pworks.slice().sort((a, b) => ['ask', 'failed', 'running', 'waiting', 'paused', 'done', 'stopped'].indexOf(a.st) - ['ask', 'failed', 'running', 'waiting', 'paused', 'done', 'stopped'].indexOf(b.st))[0])?.id || null;
   const inScope = (j) => (pid === 'all' ? (!batchPids || batchPids.includes(j.projectId)) && (wsF === 'all' || state.projects[j.projectId]?.wsId === wsF) : j.projectId === pid);
   const allJobs = Object.values(state.jobs || {}).filter((j) => j.status !== 'planning' && inScope(j));
   const wsList = WORKSPACES.filter((w) => Object.values(state.projects || {}).some((p) => p.wsId === w.id));
@@ -1556,7 +1579,7 @@ export function WorkMonitor() {
         <div className="page-head">
           <div className="txt">
             <h1 className="h-page">에이전트 업무</h1>
-            <p>에이전트가 ADMAX 도구와 연결된 플러그인으로 하는 일을 지켜보고, 필요하면 멈추거나 직접 제어할 수 있어요. 이 화면을 닫아도 업무는 계속돼요.</p>
+            <p>에이전트들이 어떻게 협업하고 있는지 확인해 보세요. 필요한 경우 업무를 멈추거나 직접 제어할 수 있어요.</p>
           </div>
           {Object.keys(state.projects || {}).length > 0 && (
             <div className="wk-filters">
@@ -1576,6 +1599,14 @@ export function WorkMonitor() {
                   {projects.map((p) => <option key={p.id} value={p.id}>{p.brand} · {p.product}</option>)}
                 </select>
               </label>
+              {pid !== 'all' && pworks.length > 0 && (
+                <label className="wk-proj">
+                  <span className="t-cap c3">상위 업무</span>
+                  <select className="select" value={wid || ''} onChange={(e) => actions.openWork({ projectId: pid, workId: e.target.value })}>
+                    {pworks.map((w) => <option key={w.id} value={w.id}>{w.title}</option>)}
+                  </select>
+                </label>
+              )}
             </div>
           )}
         </div>
@@ -1602,9 +1633,16 @@ export function WorkMonitor() {
                 <button type="button" aria-pressed={agent === 'all'} onClick={() => setAgent('all')}>전체</button>
                 {agents.map((a) => <button key={a} type="button" style={agentVars(a)} aria-pressed={agent === a} onClick={() => setAgent(a)} aria-label={`${AGENTS[a].name} · 동시 실행 ${busyOf(state, a)}/${planOf(state).slots}${waitOf(a) ? ` · 대기 ${waitOf(a)}` : ''}`}><AgentAvatar id={a} size={18} />{AGENTS[a].name}<Slots agent={a} used={busyOf(state, a)} cap={planOf(state).slots} size="xs" />{waitOf(a) > 0 && <span className="wk-wait">+{waitOf(a)}</span>}</button>)}
               </div>
-              {bp !== 'mobile' && <Seg label="보기" value={view} onChange={setView} options={[{ id: 'grid', label: '', icon: LayoutGrid }, { id: 'list', label: '', icon: List }].map((o) => ({ ...o, label: o.id === 'grid' ? '그리드' : '목록' }))} />}
+              <Seg label="보기 방식" value={view} onChange={setView} options={[{ id: 'flow', label: '플로우', icon: Workflow }, { id: 'grid', label: '그리드', icon: LayoutGrid }, { id: 'list', label: '목록', icon: List }]} />
             </div>
-            {list.length === 0 ? <Empty small title="조건에 맞는 업무가 없어요" desc="상태나 에이전트 필터를 바꿔 보세요." /> : (
+            {view === 'flow' ? (
+              pid === 'all' ? (
+                <>
+                  <p className="t-cap c3 fp-note">프로젝트별 진행 현황이에요 · 카드를 누르면 그 프로젝트의 과업 플로우를 볼 수 있어요</p>
+                  <FlowProjects projects={projects} onOpen={(id, w) => actions.openWork({ projectId: id, workId: w || null })} />
+                </>
+              ) : <FlowArea pid={pid} workId={wid} agentF={agent} statusKey={filter} />
+            ) : list.length === 0 ? <Empty small title="조건에 맞는 업무가 없어요" desc="상태나 에이전트 필터를 바꿔 보세요." /> : (
               <div className={view === 'list' && bp !== 'mobile' ? 'jc-list' : 'jc-grid'}>
                 {list.map((j) => <JobCard key={j.id} j={j} list={view === 'list' && bp !== 'mobile'} />)}
               </div>

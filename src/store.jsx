@@ -2472,7 +2472,8 @@ function scheduleAll() {
     const base = planOf(s).slots;
     // 플랜의 에이전트별 한도와 전체 한도를 함께 적용해요
     const totalCap = planOf(s).total || 99;
-    const capOfJob = () => base;
+    // 실행 슬롯 부족 테스트: 에이전트별 동시 실행 한도를 잠시 낮춰요
+    const capOfJob = () => (s.simCap ? Math.min(base, s.simCap) : base);
     const busy = {};
     const busyW = {};
     const busyP = {};
@@ -4471,6 +4472,98 @@ export const G = {
   },
   setGoals(wsId, patch) { perfSet((p) => { p.goals[wsId] = { ...(p.goals[wsId] || {}), ...patch }; }); },
   analyzeTags(id) { perfSet((p) => { p.analyzed[id] = nowIso(); }); },
+  // 설정 > 실행 결과 테스트: 에이전트 업무 플로우 (모두 화면 안의 시뮬레이션이에요)
+  flowTest(kind, pid0) {
+    const live = (p) => p && p.kind !== 'ops' && !['stopped', 'failed'].includes(p.status);
+    const recent = Object.values(S.projects || {}).filter(live).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const jobsOf = (p) => Object.values(p?.jobs || {}).map((id) => S.jobs[id]).filter(Boolean);
+    const pick = (pred) => (pid0 && S.projects[pid0] && pred(S.projects[pid0]) ? S.projects[pid0] : recent.find(pred));
+    if (kind === 'start') {
+      const np = NEW_PRODUCTS.find((p) => p.status === 'new' && !activeProjectOf(p.id) && accountOf(p.accountId)?.perm === 'write');
+      if (!np) return { ok: false, msg: '새로 시작할 수 있는 신제품이 없어요' };
+      return { ok: true, send: `${np.name} 신제품 광고 소재 5개 만들고 광고 세팅까지 준비해 줘` };
+    }
+    if (kind === 'pause') {
+      const pr = pick((p) => jobsOf(p).some((j) => j.key === 'create' && ['running', 'reviewing', 'queued'].includes(j.status)));
+      if (!pr) return { ok: false, msg: '일시정지할 소재 제작 과업이 없어요' };
+      const j = jobsOf(pr).filter((x) => x.key === 'create' && ['running', 'reviewing', 'queued'].includes(x.status)).sort((a, b) => (JOB_LIVE.includes(b.status) ? 1 : 0) - (JOB_LIVE.includes(a.status) ? 1 : 0))[0];
+      G.pauseJob(j.id, 'u1');
+      return { ok: true, projectId: pr.id, msg: `${j.title} 일시정지를 요청했어요 · 지금 단계를 마치면 멈춰요` };
+    }
+    if (kind === 'resume') {
+      const pr = pick((p) => jobsOf(p).some((j) => j.status === 'paused'));
+      if (!pr) return { ok: false, msg: '일시정지된 과업이 없어요' };
+      jobsOf(pr).filter((j) => j.status === 'paused').forEach((j) => G.resumeJob(j.id, 'u1'));
+      return { ok: true, projectId: pr.id, msg: '일시정지한 과업을 재개했어요' };
+    }
+    if (kind === 'scout') {
+      const pr = pick((p) => jobsOf(p).some((j) => j.key === 'scout'));
+      if (!pr) return { ok: false, msg: 'Scout가 함께하는 프로젝트가 없어요' };
+      const sj = jobsOf(pr).find((j) => j.key === 'scout');
+      const n = jobsOf(pr).filter((j) => j.foundBy).length;
+      if (n >= 2) return { ok: false, projectId: pr.id, msg: '이 프로젝트에는 Scout가 추가한 과업이 이미 2개 있어요' };
+      const t = n ? { title: '경쟁 신제품 광고 추가 조사', why: '비슷한 시기에 출시한 경쟁 신제품 광고가 3개 늘었어요' } : { title: '추가 타깃 반응 분석', why: '20대 후반 반응이 예상보다 높아 타깃 근거를 보강하면 좋아요' };
+      const j = makeJob({ convId: pr.convId, projectId: pr.id, key: 'cloud_aud', title: t.title, P: pr.params, ord: 30, agent: 'cloud' });
+      Object.assign(j, { foundBy: sj.id, foundWhy: t.why, addedAt: nowIso() });
+      jlog(j, `Scout가 찾은 일 · KRILL이 기존 목표와 권한 안이라 이 프로젝트에 추가`, 'run');
+      set((s) => { s.jobs[j.id] = j; s.projects[pr.id].jobs[`scout_add_${j.id}`] = j.id; s.projects[pr.id].updatedAt = nowIso(); });
+      sys(pr.convId, `Scout가 '${t.title}'이 필요하다고 찾았어요 · KRILL이 기존 목표와 권한 안이라 ${pr.product} 프로젝트에 과업으로 추가하고 Cloud에게 맡겼어요`);
+      scheduleAll(); refreshProject(pr.id);
+      return { ok: true, projectId: pr.id, msg: `'${t.title}' 과업을 추가했어요` };
+    }
+    if (kind === 'revise') {
+      const pr = pick((p) => { const js = jobsOf(p); const b = js.find((j) => j.key === 'block'); return b && !['done', 'partial', 'running', 'reviewing', 'stopped'].includes(b.status) && js.some((j) => j.key === 'shield_review' && j.status === 'done' && !j.revise && !j.revOf); });
+      if (!pr) return { ok: false, msg: '수정할 수 있는 검수 완료 소재가 없어요 · 광고 세팅 전 프로젝트에서 확인할 수 있어요' };
+      const js = jobsOf(pr);
+      const rv = js.find((j) => j.key === 'shield_review' && j.status === 'done' && !j.revise && !j.revOf);
+      const src = js.find((j) => rv.deps.includes(j.id) && j.key === 'create');
+      const idx = rv.params?.idx || src?.params?.idx || [0];
+      const label = idx.map((i) => `0${i + 1}`).join(' · ');
+      const reason = `소재 ${label} 문구가 광고 정책의 효능 표현 기준에 걸려요`;
+      if (js.filter((j) => j.revOf).length >= 4) return { ok: false, projectId: pr.id, msg: '같은 프로젝트의 수정은 두 번까지만 다시 만들어요' };
+      const fix = makeJob({ convId: pr.convId, projectId: pr.id, key: 'create', title: `광고 소재 ${label} 수정`, params: { ...(src?.params || {}), idx }, P: pr.params, ord: (src?.ord ?? 40) + 1 });
+      const re = makeJob({ convId: pr.convId, projectId: pr.id, key: 'shield_review', title: `소재 ${label} 2차 검수`, params: { ...(rv.params || {}), idx }, P: pr.params, ord: (rv.ord ?? 50) + 1 });
+      Object.assign(fix, { deps: [rv.id], revOf: src?.id || rv.id, version: 2, revReason: reason });
+      Object.assign(re, { deps: [fix.id], revOf: rv.id, version: 2 });
+      jlog(fix, `Shield 수정 요청 · ${reason}`, 'wait');
+      set((s) => {
+        s.jobs[rv.id].revise = { reason, at: nowIso() };
+        s.jobs[rv.id].log.push({ at: nowIso(), t: `수정 필요 판단 · ${reason} · Bloom에게 수정 과업 배정`, s: 'err' });
+        s.jobs[fix.id] = fix; s.jobs[re.id] = re;
+        s.projects[pr.id].jobs[`create_rev_${fix.id}`] = fix.id;
+        s.projects[pr.id].jobs[`shield_review_rev_${re.id}`] = re.id;
+        const b = Object.values(s.projects[pr.id].jobs).map((id) => s.jobs[id]).find((j) => j?.key === 'block');
+        if (b && !b.deps.includes(re.id)) b.deps.push(re.id);
+        s.projects[pr.id].updatedAt = nowIso();
+      });
+      sys(pr.convId, `Shield가 ${reason}고 판단했어요 · 기존 검수 기록은 그대로 두고 Bloom의 수정 과업과 2차 검수를 추가했어요 · 2차 검수를 통과하면 광고 세팅을 이어가요`);
+      scheduleAll(); refreshProject(pr.id);
+      return { ok: true, projectId: pr.id, msg: `소재 ${label} 수정 과업을 추가했어요` };
+    }
+    if (kind === 'slot') {
+      const on = !S.simCap;
+      set((s) => { s.simCap = on ? 1 : null; });
+      if (!on) scheduleAll();
+      sys(MAIN, on ? '에이전트별 동시 실행 한도를 1개로 낮췄어요 · 자리가 나면 다음 과업이 자동으로 시작해요' : '동시 실행 한도를 플랜 기준으로 되돌렸어요');
+      return { ok: true, msg: on ? '동시 실행 한도를 1개로 낮췄어요' : '동시 실행 한도를 되돌렸어요', on };
+    }
+    if (kind === 'perm') {
+      const sim = (S.platforms || []).flatMap((p) => p.accounts).find((a) => a.permSim);
+      if (sim) {
+        set((s) => { const a = s.platforms.flatMap((p) => p.accounts).find((x) => x.id === sim.id); a.perm = a.permSim; delete a.permSim; });
+        sys(MAIN, `${sim.name} 광고 생성 권한을 승인했어요 · 기다리던 광고 세팅 과업이 실행 조건을 다시 확인하고 이어서 해요`);
+        scheduleAll();
+        return { ok: true, msg: '실행 권한을 승인했어요', on: false };
+      }
+      const pr = pick((p) => jobsOf(p).some((j) => ['block', 'block_live'].includes(j.key) && !['done', 'partial', 'stopped', 'running'].includes(j.status)) && accountById(S, p.accountId)?.perm === 'write');
+      if (!pr) return { ok: false, msg: '광고 세팅을 기다리는 프로젝트가 없어요' };
+      set((s) => { const a = s.platforms.flatMap((p) => p.accounts).find((x) => x.id === pr.accountId); a.permSim = a.perm; a.perm = 'read'; s.projects[pr.id].connectAsked = false; });
+      sys(pr.convId, `${accountById(S, pr.accountId)?.name || '광고 계정'}의 광고 생성 권한이 없어졌어요 · 광고 세팅 과업만 멈추고 나머지 과업은 계속해요`);
+      scheduleAll();
+      return { ok: true, projectId: pr.id, msg: '광고 집행 권한이 부족한 상태로 바꿨어요', on: true };
+    }
+    return { ok: false };
+  },
   perfTest(kind) {
     const at = nowIso();
     const today = keyOf(new Date());

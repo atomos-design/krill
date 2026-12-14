@@ -635,7 +635,7 @@ function ProjectDetail({ pr }) {
           <StatusBadge map={P_STATUS} status={pStatus(pr, state)} />
         </div>
         <div className="mp-dact">
-          {jobs.length > 0 && <Button variant="primary" icon={MonitorPlay} onClick={() => actions.openWork({ projectId: pr.id, batchId: null })}>에이전트 업무 보기</Button>}
+          {jobs.length > 0 && <Button variant="primary" icon={MonitorPlay} onClick={() => actions.openWork({ projectId: pr.id, batchId: null, workId: pwk?.id || null, view: 'flow' })}>에이전트 업무 확인</Button>}
           {batch?.msgId && <Button variant="secondary" icon={MessageSquare} onClick={() => actions.openConv(pr.convId, { msgId: batch.msgId })}>대화에서 보기</Button>}
           {!batch && pr.progressMsgId && <Button variant="secondary" icon={MessageSquare} onClick={() => actions.openConv(pr.convId, { msgId: pr.progressMsgId })}>대화에서 보기</Button>}
           {ops && <Button variant="secondary" icon={MessageSquare} onClick={() => actions.newChat(`${pr.product} 캠페인 `)}>KRILL에게 요청</Button>}
