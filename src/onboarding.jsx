@@ -420,11 +420,6 @@ function TeamStep() {
           </article>
         ))}
       </div>
-      <ul className="onb-diff">
-        <li><b>Scout와 Cloud</b> Scout는 해야 할 일을 찾아내고, Cloud는 그 일에 필요한 근거를 분석해요.</li>
-        <li><b>Shield와 Block</b> Block이 승인된 범위에서 광고를 세팅하면, Shield가 위험한 실행을 막고 수정을 요청해요.</li>
-        <li><b>업체마다 분리</b> 여러 업체 업무를 함께 해도 광고 계정과 자료는 업체별로 나눠 써요.</li>
-      </ul>
       <div className="onb-acts is-row">
         <Button variant="ghost" icon={ChevronLeft} onClick={() => G.setOnbStep('name')}>이전</Button>
         <span className="grow" />
