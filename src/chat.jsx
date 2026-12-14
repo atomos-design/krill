@@ -1,4 +1,5 @@
 import { BriefMsg, IssueMsg } from './briefui.jsx';
+import { EnvMsg, EnvBar } from './envui.jsx';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp, Plus, ImagePlus, LayoutGrid, Building2, X, FileText, Info, MoreVertical, ChevronLeft, ArrowRight, CircleCheck, CircleAlert, CircleX,
@@ -390,7 +391,7 @@ export function PickAttach() {
 }
 
 // ---------- message types ----------
-function Bubble({ children, me }) { return <div className={`bubble ${me ? 'me' : 'ab'}`}>{children}</div>; }
+export function Bubble({ children, me }) { return <div className={`bubble ${me ? 'me' : 'ab'}`}>{children}</div>; }
 
 // 줄바꿈 · '- ' 목록을 읽기 쉽게 나눠 보여줘요
 export function RichText({ text }) {
@@ -478,7 +479,7 @@ export function MoneyInput({ id, value, onChange, max, disabled, invalid, descri
       disabled={disabled} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-label={label} />
   );
 }
-function AmountPanel({ id, label, value, steps, max, onChange, help, error, disabled, prefix }) {
+export function AmountPanel({ id, label, value, steps, max, onChange, help, error, disabled, prefix }) {
   const [over, setOver] = useState(false);
   const set = (n) => { setOver(n > max); onChange(Math.min(max, Math.max(0, n))); };
   return (
@@ -1253,7 +1254,7 @@ function AbMessage({ m, convId, isLastAb }) {
     case 'jobdone': return <JobDoneMsg m={m} />;
     case 'brief': return <BriefMsg m={m} />;
     case 'issue': return <IssueMsg m={m} />;
-    default: return null;
+    default: return /^env_/.test(m.type || '') ? <EnvMsg m={m} convId={convId} /> : null;
   }
 }
 
@@ -1421,6 +1422,7 @@ export function ChatView() {
     <div className="chat">
       <ChatHeader />
       {(bp !== 'desktop' || state.sidebarCollapsed) && <TaskBar />}
+      <EnvBar />
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         <div className="chat-in" role="log" aria-label="대화 내용">
           {c ? <Messages c={c} typing={typing} /> : <ChatStart />}

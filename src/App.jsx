@@ -24,6 +24,7 @@ import { PluginsPage, PluginPanel, PluginConnectModal, PluginDisconnectModal } f
 import { PLUGINS, connsOf } from './plugins.js';
 import { RoutinePage, RoutineTests } from './briefui.jsx';
 import { PerfPage, PerfTests } from './perfui.jsx';
+import { EnvConnectModal } from './envui.jsx';
 import { briefUnread } from './store.jsx';
 import { BillingPage, PlanChangeModal, CreditChargeModal, PayMethodModal, ReceiptModal, CancelSubModal, PlanBrief } from './billingui.jsx';
 const plugOn = (s) => PLUGINS.filter((p) => connsOf(s.plug, p.id).length).length;
@@ -205,6 +206,7 @@ function useInstance(id, initialBp, initialUser = 'u1') {
   useEffect(() => () => G.setViewer(id, null), []);
   // 업무 완료 · 확인 필요 알림
   useEffect(() => store.on((e) => {
+    if (e.type === 'modal') { setModal(e.modal); return; }
     if (e.type !== 'notify') return;
     const n = e.n;
     const u = uiRef.current;
@@ -726,7 +728,7 @@ function ModalRoot() {
     case 'pickCreative': return <CreativePickerModal {...modal} />;
     case 'pickAttach': return <PickAttach />;
     case 'pickAccount': return <PickAccount />;
-    case 'connect': return <ConnectModal platformId={modal.platformId} />;
+    case 'connect': return <EnvConnectModal platformId={modal.platformId} />;
     case 'disconnect': return <DisconnectModal platformId={modal.platformId} />;
     case 'upgrade': return <UpgradeModal accountId={modal.accountId} name={modal.name} />;
     case 'settings': return <SettingsModal />;

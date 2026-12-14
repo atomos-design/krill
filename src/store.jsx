@@ -2,7 +2,7 @@
 // 여러 화면(디바이스 프리뷰의 PC·태블릿·모바일)이 같은 상태를 공유해요. 실제 광고 API는 호출하지 않아요.
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import {
-  CAMPAIGNS_INIT, EXECUTIONS_INIT, PLATFORMS_INIT, CONVERSATIONS_INIT, SEED_DRAFT, TASKS_INIT, USER, TEAM, DISCOVERABLE, PLATFORM_META, CREATIVES,
+  CAMPAIGNS_INIT, EXECUTIONS_INIT, PLATFORMS_INIT, CONVERSATIONS_INIT, SEED_DRAFT, TASKS_INIT, USER, TEAM, DISCOVERABLE, PLATFORM_META, CREATIVES, PLATFORMS_EMPTY,
 } from './data.js';
 import { uid, nowIso, sleep, clone, same, won, pad, fmtTime, fmtDate, toDayStr, addDays, josa, parseDay } from './utils.js';
 import {
@@ -10,13 +10,17 @@ import {
 } from './agent.js';
 import { describeValue, FIELD_META } from './fields.js';
 import { MODES, DEFAULT_WORK, normWork, modeOf, checkpoints, capsOf } from './autonomy.js';
-import { WORKSPACES, PRODUCTS, wsById, productById, productsOf, parseTargets, familyLabel, wsByBrand, applyCatalog, loadCatalog, saveWorkspace as saveWsCatalog, saveProduct as saveProductCatalog } from './workspaces.js';
+import { WORKSPACES, PRODUCTS, wsById, productById, productsOf, parseTargets, familyLabel, wsByBrand, wsOfAcct, setScope, purgeTagged, setSaveTag, masterWs, masterProductsOf, applyCatalog, loadCatalog, saveWorkspace as saveWsCatalog, saveProduct as saveProductCatalog } from './workspaces.js';
 import { AGENTS, TOOLS, JOB_SCRIPTS, PLAN_ORDER, NEW_PRODUCTS, parseNewProduct, aiCreativesOf, RADAR_ROWS, PLANS, DEFAULT_PLAN, planJobs, buildSteps, groupOfKey, CAMPAIGN_KINDS, syncAiCreatives, setMasterName } from './team.js';
 import { PLAN_DEFS, planDef, planRank, CREDIT_PRICE, CREDIT_COST, CREDIT_TASK, jobCredit, fmtCr, available, baseLeft, reservedSum, holding, monthKey, freshBilling, loadBilling, saveBilling, clearBilling, upgradeQuote, addMonth, renewText, BUY_MIN, BUY_MAX } from './billing.js';
 import { loadRoutine, saveRoutine, loadBriefs, saveBriefs, clearRoutine, isOffHours, dueBriefs, zoned, routineErrors, briefPlan, CHANNELS, ROUTINE_DEFAULT, localTz, dayKeyAdd } from './routine.js';
 import { makeBrief } from './brief.js';
-import { loadPerf, savePerf, clearPerf, madeCreatives, keyOf, perfCampaigns, creativePerf, rangeOf, STATUS as PERF_STATUS } from './perf.js';
-import { PLUGINS, PLUGIN_BY, JOB_PLUGINS, PERM_META, usableConn, canUse, loadPlugins, savePlugins, mockAccount, pluginByText, scopeLabel, PLUGIN_TRANSPORT, pj, connsOf } from './plugins.js';
+import { loadPerf, savePerf, clearPerf, madeCreatives, keyOf, perfCampaigns, creativePerf, rangeOf, STATUS as PERF_STATUS, sum as perfSum, rowsIn, ownCreativeIds } from './perf.js';
+import {
+  ENV_INIT, ENV_DONE, loadEnv, saveEnv, clearEnv, requiredOf, purposeById, parsePurposes, connectedAccts, universeOf, findUrls, lookupUrl, lookupNames, candOf, mergeCands,
+  CAFE24_STORES, dataChecks, hasPerfData, proposeGoals, breakEvenOf, goalLabel, GOAL_TYPES, pluginSuggest, readiness,
+} from './env.js';
+import { PLUGINS, PLUGIN_BY, JOB_PLUGINS, PERM_META, usableConn, canUse, loadPlugins, savePlugins, emptyPlugins, clearPlugins, mockAccount, pluginByText, scopeLabel, PLUGIN_TRANSPORT, pj, connsOf } from './plugins.js';
 
 // MY OCEAN은 제거했어요. 예전에 저장된 기록만 정리해요.
 try { localStorage.removeItem('abloo-ocean'); } catch (e) { /* noop */ }
@@ -65,14 +69,16 @@ const otherThreads = () => TEAM.filter((m) => m.id !== 'u1').map((m) => emptyThr
 const memberPrefsInit = () => Object.fromEntries(TEAM.filter((m) => m.id !== 'u1').map((m) => [m.id, normWork(DEFAULT_WORK)]));
 const PALETTE = ['#b45309', '#be185d', '#0369a1', '#4d7c0f', '#9333ea', '#0f766e', '#163591'];
 
-// 처음 쓰는 사람: 광고 계정에 원래 있던 캠페인만 있고, KRILL과 나눈 대화·업무는 없어요
-function freshData() {
+// 처음 쓰는 사람: 등록된 업체 · 광고 계정 · 캠페인 없이 시작해요. 대화로 업무 환경을 준비하면서 하나씩 연결해요.
+const accountCampaign = (c) => ({ ...clone(c), source: c.source === 'synced' ? 'synced' : 'account', convId: null, execIds: [], draftId: undefined });
+// (이 기능 전에 처음 사용하던 사용자는 광고 계정에 원래 있던 캠페인과 함께 시작해요)
+function freshData(legacy = false) {
   return assignCampaigns({
     conversations: [emptyThread(), ...otherThreads()],
     tasks: {}, drafts: {}, runs: {}, handoffs: {}, memberPrefs: memberPrefsInit(), members: teamInit(), projects: {}, jobs: {}, opportunities: {}, batches: {},
-    campaigns: clone(CAMPAIGNS_INIT).filter((c) => ['active', 'paused'].includes(c.status)).map((c) => ({ ...c, source: c.source === 'synced' ? 'synced' : 'account', convId: null, execIds: [], draftId: undefined })),
+    campaigns: legacy ? CAMPAIGNS_INIT.filter((c) => ['active', 'paused'].includes(c.status)).map(accountCampaign) : [],
     executions: [],
-    platforms: clone(PLATFORMS_INIT),
+    platforms: legacy ? clone(PLATFORMS_INIT) : PLATFORMS_EMPTY(),
     favorites: [],
     settings: { outcome: 'partial', libraryError: false },
     notifications: [],
@@ -125,7 +131,7 @@ function loadSaved() {
   return null;
 }
 // 새로고침으로 끊긴 진행 중 업무와 질문을 정리해요
-function normalize(v) {
+function normalize(v, { fixedAccounts = false } = {}) {
   const at = nowIso();
   // 예전에 저장된 상태에는 팀원 대화와 넘기기 기록이 없을 수 있어요
   v.members = Array.isArray(v.members) && v.members.length ? v.members : teamInit();
@@ -134,9 +140,12 @@ function normalize(v) {
   v.handoffs = v.handoffs || {};
   v.batches = v.batches || {};
   // 새로 등록된 업체 계정은 예전에 저장한 상태에도 넣어 둬요
-  for (const p0 of PLATFORMS_INIT) {
-    const p = (v.platforms || []).find((x) => x.id === p0.id);
-    if (p && p.status === 'connected') for (const a of p0.accounts) if (!p.accounts.some((x) => x.id === a.id)) p.accounts.push(clone(a));
+  // (처음 사용하는 사용자는 직접 연결한 계정만 써요)
+  if (!fixedAccounts) {
+    for (const p0 of PLATFORMS_INIT) {
+      const p = (v.platforms || []).find((x) => x.id === p0.id);
+      if (p && p.status === 'connected') for (const a of p0.accounts) if (!p.accounts.some((x) => x.id === a.id)) p.accounts.push(clone(a));
+    }
   }
   v.memberPrefs = { ...memberPrefsInit(), ...Object.fromEntries(Object.entries(v.memberPrefs || {}).map(([k, x]) => [k, normWork(x)])) };
   const halted = '새로고침으로 업무가 멈췄어요. 다시 요청해 주세요.';
@@ -158,7 +167,8 @@ function normalize(v) {
     c.ctx = { ...(c.ctx || {}), pending: null };
     c.messages = c.messages.filter((m) => m.type !== 'game');
     for (const m of c.messages) {
-      if (m.type === 'question' && !m.resolved && !m.cancelled) m.cancelled = true;
+      if ((m.type === 'question' || (m.ask && /^env_/.test(m.type))) && !m.resolved && !m.cancelled) m.cancelled = true;
+      if (m.type === 'env_work' && !m.done) m.done = true;
       if (m.type === 'approval' && m.status === 'running') m.status = 'pending';
     }
   }
@@ -177,12 +187,21 @@ function persist() {
 
 function init(mode) {
   const prefs = loadPrefs();
+  const env = envFor(prefs);
   let base;
   if (mode === 'demo') base = demoData();
-  else if (mode === 'fresh' || !prefs.onbDone) base = freshData();
-  else { const saved = loadSaved(); base = saved ? normalize(saved) : demoData(); }
+  else if (mode === 'fresh' || !prefs.onbDone) base = freshData(!!env.legacy);
+  else { const saved = loadSaved(); base = saved ? normalize(saved, { fixedAccounts: prefs.startMode === 'new' && !env.legacy }) : demoData(); }
   // 플러그인 연결은 대화를 비워도 그대로 남아요 (이 브라우저에 따로 저장)
-  return { ...base, prefs, viewers: {}, typing: {}, plug: loadPlugins(), bill: loadBilling(prefs), routine: loadRoutine(), brief: loadBriefs(), perf: loadPerf() };
+  setScope(prefs.startMode === 'new' && !env.legacy ? { ws: env.ws, products: env.products } : null);
+  return { ...base, prefs, viewers: {}, typing: {}, plug: loadPlugins(), bill: loadBilling(prefs), routine: loadRoutine(), brief: loadBriefs(), perf: loadPerf(), env };
+}
+// 업무 환경 설정 상태: 처음 사용하는 사용자만 대화로 준비해요. 숙련된 사용자 · 예전에 쓰던 사용자는 이미 준비된 상태예요.
+function envFor(prefs) {
+  if (prefs.startMode !== 'new') return ENV_DONE();
+  const e = loadEnv();
+  if (e) { if (e.status === 'active') e.status = 'paused'; e.busy = null; return e; }
+  return prefs.onbDone ? ENV_DONE() : ENV_INIT();
 }
 
 // 서비스 이름이 ABLOO → KRILL로 바뀌었어요. 저장된 대화 · 업무 기록의 이름도 받침에 맞게 바꿔 불러와요.
@@ -201,7 +220,7 @@ export const JOB_END = ['done', 'partial', 'failed', 'stopped'];
 // 모든 캠페인은 하나의 프로젝트에 속해요. 프로젝트 없이 만든 기존 캠페인은 제품(없으면 업체)별 '운영 프로젝트'로 묶어요.
 function wsOfAccount(s, accountId) {
   const acc = accountById(s, accountId);
-  return wsByBrand(acc?.brand)?.id || null;
+  return wsOfAcct(acc)?.id || null;
 }
 function opsProjectFor(s, { productId, wsId, accountId, convId, createdAt }) {
   const found = Object.values(s.projects).find((p) => p.kind === 'ops' && p.wsId === wsId && (p.productId || null) === (productId || null));
@@ -462,12 +481,58 @@ function resolvePending(convId, msgId, value) {
     if (!c) return;
     if (c.ctx.pending?.msgId === msgId) c.ctx.pending = null;
     const m = c.messages.find((x) => x.id === msgId);
-    if (m) { m.resolved = value != null; m.cancelled = value == null; if (value != null && typeof value !== 'object') m.answer = value; }
+    if (m) { m.resolved = value != null; m.cancelled = value == null; if (value != null && typeof value !== 'object') m.answer = value; if (value != null && /^env_/.test(m.type) && m.values === undefined) m.values = value; }
   });
   w && w(value);
 }
 const CHOICE_ORD = [/(첫|1)\s*번/, /(두|2)\s*번/, /(세|3)\s*번/, /(네|4)\s*번/];
 function parsePending(p, text) {
+  const tn = String(text || '').replace(/\s/g, '');
+  if (p.kind === 'env_purpose') {
+    const ids = parsePurposes(text);
+    if (ids.length) return { ids, text };
+    if (detectIntent(text) === 'general' && text.trim().length >= 6 && !/^(안녕|고마|감사|ㅎㅇ)/.test(tn)) return { ids: [], text };
+    return undefined;
+  }
+  if (p.kind === 'env_biz') {
+    if (/(나중|건너|스킵|다음에|없어요|없음)/.test(tn)) return { kind: 'later' };
+    if (/(그만|끝|마칠|마쳤|다했|다등록|완료)/.test(tn) && S.env?.ws.length) return { kind: 'done' };
+    if (/(카페24|cafe24)/i.test(text)) return { kind: 'cafe24' };
+    const urls = findUrls(text);
+    if (urls.length) return { kind: 'urls', urls };
+    if (lookupNames(text).length) return { kind: 'names', text };
+    if (/직접/.test(tn)) return { kind: 'manualAsk' };
+    return undefined;
+  }
+  if (p.kind === 'env_bizconfirm') {
+    if (/^(네|넵|응|좋아|등록|맞아|그대로|이대로|ㅇㅇ|확인)/.test(tn)) return { cands: p.cands, more: false };
+    return undefined;
+  }
+  if (p.kind === 'env_ads') {
+    if (/(나중|건너|스킵|안해|없어)/.test(tn)) return 'later';
+    if (/(완료|다했|연결했|다음)/.test(tn)) return 'done';
+    return undefined;
+  }
+  if (p.kind === 'env_goal') {
+    if (/(나중|건너|스킵)/.test(tn)) return { skip: true };
+    const map = [['sales', /(매출|구매|판매)/], ['efficiency', /(효율|roas|cpa)/i], ['profit', /(순이익|수익|마진|이익)/], ['acquire', /(신규\s*고객|고객\s*확보)/], ['brand', /(인지도|브랜딩|알리)/], ['test', /(테스트|신제품|신규\s*제품)/]];
+    const types = map.filter(([, re]) => re.test(text)).map(([id]) => id);
+    const roas = text.match(/roas\s*(\d{2,4})/i) || text.match(/(\d{3,4})\s*%/);
+    const cpa = text.match(/cpa\s*([\d,]{3,})/i) || text.match(/([\d,]{4,})\s*원/);
+    const margin = text.match(/마진\D{0,4}(\d{1,2})/);
+    const ai = /(ai|에이아이|알아서|제안|추천|모르|정해)/i.test(text);
+    if (types.length || roas || cpa || margin || ai) return { types: [...types, ...(ai ? ['ai'] : [])], targetRoas: roas?.[1], targetCpa: cpa?.[1], margin: margin?.[1], ai };
+    return undefined;
+  }
+  if (p.kind === 'env_spend') {
+    if (/(나중|건너|스킵)/.test(tn)) return { skip: true };
+    if (/(매번|확인|물어)/.test(tn)) return { ...wk(MAIN), extraCost: 'ask', adSpend: 'ask' };
+    return undefined;
+  }
+  if (p.kind === 'env_plugins') {
+    if (/(다음|건너|나중|괜찮|됐어|필요없|안해|스킵)/.test(tn)) return 'next';
+    return undefined;
+  }
   if (p.kind === 'budget') {
     const b = parseBudget(text) || (text.match(/(\d+(?:\.\d+)?)\s*만/) ? Math.round(parseFloat(text.match(/(\d+(?:\.\d+)?)\s*만/)[1]) * 10000) : null);
     return b || undefined;
@@ -597,7 +662,7 @@ function registerDraft(convId, { platform, acc, fields, original, kind, taskId, 
       execIds: [execId], convId, draftId,
     });
     // 캠페인은 프로젝트에 속해요: 지정한 프로젝트, 아니면 제품 · 업체의 운영 프로젝트
-    const ws = wsByBrand(acc.brand)?.id;
+    const ws = wsOfAcct(acc)?.id;
     const pm = PRODUCTS.find((x) => x.ws === ws && x.re.test(product || fields.name || ''));
     s.campaigns[0].productId = pm?.id || null;
     const pid = attachCampaign(s, s.campaigns[0], projectId);
@@ -1084,6 +1149,468 @@ async function onboardingFlow(convId) {
   } catch (e) { console.error(e); }
 }
 
+// ---------- 업무 환경 설정 (처음 사용하는 사용자 · 대화형) ----------
+// Master AI가 필요한 것만 묻고, 연결된 서비스에서 찾을 수 있는 정보는 에이전트들이 먼저 모아요.
+// 광고 매체 인증 · 계정 연결은 화면 안에서만 진행돼요. 실제 계정 정보나 비밀번호를 받지 않아요.
+const envSet = (fn) => { set((s) => { s.env = s.env || ENV_INIT(); fn(s.env, s); }); saveEnv(S.env); };
+function applyScope() {
+  const e = S?.env;
+  if (S?.prefs?.startMode === 'new' && e && !e.legacy) setScope({ ws: e.ws, products: e.products }); else setScope(null);
+  set((s) => { s.scopeV = (s.scopeV || 0) + 1; });
+}
+let envRunning = false;
+const envPend = (convId) => { const p = conv(S, convId)?.ctx.pending; return p && /^env_/.test(p.kind || '') ? p : null; };
+const masterIga = () => josa(AGENTS.master.name, '이', '가');
+const shortWon = (n) => (n >= 10000 ? `${(Math.round(n / 1000) / 10).toLocaleString('ko-KR')}만원` : won(n));
+export const ENV_FIRST_TASKS = ['기존 광고 성과 분석하기', '성과가 좋은 광고 소재 찾아보기', '효율이 낮은 광고 개선하기', '신규 광고 소재 제작하기', '이번 주 광고 캠페인 준비하기', '경쟁사 광고 조사하기'];
+
+// 진행 순서: 목적 → 업체 · 제품 → 광고 계정 → 데이터 확인 → 에이전트 초기 분석 → 목표 → 광고비 · 권한 → 플러그인 → 완료
+function envNext() {
+  const e = S.env;
+  if (!e || e.legacy) return null;
+  const req = requiredOf(e.purposes);
+  const ac = connectedAccts(S);
+  if (!e.purposes.length) return 'purpose';
+  if (!e.ws.length && !e.skip.biz) return 'biz';
+  if (!ac.length && !e.skip.ads && req.ads) return 'ads';
+  if (ac.length && !e.dataChecked) return 'data';
+  if (!e.collect && (e.ws.length || ac.length)) return 'collect';
+  if (!e.goal && !e.skip.goal && req.goal) return 'goal';
+  if (envSpendNeeded() && !e.skip.spend) return 'spend';
+  if (!e.plugAsked) return 'plugins';
+  if (e.status !== 'done') return 'summary';
+  return null;
+}
+function envSpendNeeded() {
+  const e = S.env;
+  const w = wk(MAIN);
+  const write = connectedAccts(S).some((a) => a.perm === 'write' && a.conn !== 'expired');
+  if (S.prefs.costSkipped && !e.spendSet) return requiredOf(e.purposes).spend;
+  return w.adSpend === 'auto' && write && !e.spendOk;
+}
+async function envFlow(convId = MAIN, { only = null, then = null } = {}) {
+  if (envRunning || !S.env || S.env.legacy) return;
+  envRunning = true;
+  const wasDone = S.env.status === 'done';
+  envSet((e) => { e.status = 'active'; e.startedAt = e.startedAt || nowIso(); });
+  let res = 'ok';
+  try {
+    let st = only || envNext();
+    for (let i = 0; st && i < 14; i += 1) {
+      res = await ENV_STAGES[st](convId);
+      if (res === 'pause' || then || wasDone) break;
+      st = envNext();
+    }
+  } catch (err) { console.error(err); res = 'pause'; } finally { envRunning = false; }
+  if (wasDone) { envSet((e) => { e.status = 'done'; }); return; }
+  if (S.env.status === 'active' && (res === 'pause' || envNext())) envSet((e) => { e.status = 'paused'; });
+  if (res === 'pause' && !then) {
+    // 다른 요청으로 넘어간 경우: 바로 다른 설정을 이어 가지 않았을 때만 알려 드려요
+    setTimeout(() => { if (S.env?.status === 'paused' && !envRunning) sys(convId, '업무 환경 설정을 잠시 멈췄어요 · 위쪽 업무 환경 카드에서 언제든 이어서 할 수 있어요'); }, 1400);
+  }
+  if (then && res !== 'pause' && (PRODUCTS.length || connectedAccts(S).length)) await route(convId, then, [], undefined);
+}
+// 작업 중 카드: 에이전트가 단계별로 확인하는 모습을 보여 줘요
+async function envWork(convId, title, steps, ms = 650) {
+  const id = addMsg(convId, { from: 'abloo', type: 'env_work', title, steps: steps.map(([agent, t]) => ({ agent, t })), step: 0 });
+  for (let i = 0; i < steps.length; i += 1) { await sleep(ms); updMsg(convId, id, (m) => { m.step = i + 1; }); }
+  updMsg(convId, id, (m) => { m.done = true; });
+  return id;
+}
+
+// 1) 업무 목적
+async function envPurpose(convId) {
+  const v = await ask(convId, { type: 'env_purpose', ask: true, text: '이제 함께 일할 준비가 되었어요! 업무에 필요한 환경을 먼저 준비해 볼게요. 어떤 일들을 저희에게 맡기고 싶으세요?' }, { kind: 'env_purpose', hint: '카드에서 맡기고 싶은 일을 고르거나, 하고 싶은 일을 편하게 적어 주세요.' });
+  if (v == null) return 'pause';
+  const ids = v.ids && v.ids.length ? v.ids : ['all'];
+  envSet((e) => { e.purposes = ids; e.purposeText = v.text || ''; });
+  const req = requiredOf(ids);
+  const names = ids.map((i) => purposeById(i)?.short).filter(Boolean);
+  const needs = ['업체 · 제품 정보', req.ads && '광고 계정', req.goal && '운영 목표', req.spend && '광고비 사용 범위'].filter(Boolean);
+  const pre = v.text && !(v.ids || []).length ? '말씀하신 내용을 보니 ' : '';
+  await say(convId, { text: `${pre}${joinNames(names)} 업무를 준비할게요. 이 일에는 ${josa(joinNames(needs), '이', '가')} 필요해요. 연결된 서비스에서 찾을 수 있는 정보는 에이전트들이 먼저 모으고, 부족한 것만 여쭤볼게요.` });
+  return 'ok';
+}
+
+// 2) 업체 · 제품
+async function envBiz(convId) {
+  envSet((e) => { delete e.skip.biz; });
+  let first = !S.env.ws.length;
+  let mode = null;
+  for (let guard = 0; guard < 8; guard += 1) {
+    const text = first ? '어떤 제품을 판매하고 있는지 알려주세요. 판매 사이트나 제품 페이지를 보내주시면 필요한 정보를 직접 찾아볼게요.' : '다른 판매 사이트나 제품 페이지가 있으면 알려 주세요. 다 등록했으면 [등록 마치기]를 눌러 주세요.';
+    first = false;
+    const v = await ask(convId, { type: 'env_biz', ask: true, text, mode, more: !!S.env.ws.length }, { kind: 'env_biz', hint: '판매 사이트 주소를 보내 주시거나, 카드에서 다른 방법을 골라 주세요.' });
+    mode = null;
+    if (v == null) return 'pause';
+    if (v.kind === 'later' || v.kind === 'done') {
+      if (!S.env.ws.length) envSet((e) => { e.skip.biz = true; });
+      await say(convId, { text: S.env.ws.length ? `좋아요. 등록한 업체 ${S.env.ws.length}곳으로 이어서 준비할게요.` : '알겠어요. 업체 등록은 나중에 해도 괜찮아요. 제품 정보 없이도 경쟁사 광고 탐색 같은 업무는 바로 할 수 있어요.' });
+      return 'ok';
+    }
+    if (v.kind === 'manualAsk') { mode = 'manual'; await say(convId, { text: '아래 카드에 업체와 제품을 적어 주세요. 사이트 주소는 몰라도 괜찮아요.' }); continue; }
+    const cands = await envCollectBiz(convId, v);
+    if (!cands) continue;
+    const r = await ask(convId, { type: 'env_bizconfirm', ask: true, cands, text: envFoundText(cands) }, { kind: 'env_bizconfirm', cands, hint: '카드에서 등록할 업체와 제품을 확인하고 [등록하기]를 눌러 주세요.' });
+    if (r == null) return 'pause';
+    const reg = envRegister(r.cands || cands);
+    await say(convId, { text: envRegText(reg) });
+    if (!r.more) return 'ok';
+  }
+  return 'ok';
+}
+function envFoundText(cands) {
+  const ok = cands.filter((c) => !c.fail && !c.dup);
+  const dup = cands.filter((c) => c.dup);
+  const fail = cands.filter((c) => c.fail);
+  const n = ok.reduce((a, c) => a + c.products.filter((p) => !p.dup).length, 0);
+  const parts = [];
+  if (ok.length) parts.push(`${joinNames(ok.map((c) => c.name))}에서 제품 ${n}개를 찾았어요.`);
+  if (dup.length) parts.push(`${joinNames(dup.map((c) => c.name))}${josa(dup[dup.length - 1].name, '은', '는').slice(-1)} 이미 등록돼 있어서 새로 찾은 제품만 보여 드려요.`);
+  if (fail.length) parts.push(`${joinNames(fail.map((c) => c.host))}에서는 공개된 상품 목록을 찾지 못했어요. 업체 정보는 확인했으니 제품만 적어 주시면 돼요.`);
+  parts.push('등록할 업체와 제품을 확인해 주세요. 이름이나 카테고리가 다르면 바로 고칠 수 있어요.');
+  return parts.join(' ');
+}
+function envRegText(reg) {
+  if (!reg.ws.length && !reg.prodN) return reg.limited.length ? `플랜 한도 때문에 ${joinNames(reg.limited)}${josa(reg.limited[reg.limited.length - 1], '은', '는').slice(-1)} 등록하지 않았어요. 플랜을 바꾸면 바로 추가할 수 있어요.` : '새로 등록한 업체나 제품은 없어요.';
+  const a = reg.ws.length ? `${joinNames(reg.ws)} 업체와 제품 ${reg.prodN}개를 등록했어요.` : `제품 ${reg.prodN}개를 더 등록했어요.`;
+  const b = reg.limited.length ? ` ${joinNames(reg.limited)}${josa(reg.limited[reg.limited.length - 1], '은', '는').slice(-1)} ${planOf(S).name} 플랜 한도 때문에 등록하지 않았어요.` : '';
+  return `${a}${b} [업체 및 제품] 메뉴에서도 확인하고 고칠 수 있어요.`;
+}
+async function envCollectBiz(convId, v) {
+  envSet((e) => { e.busy = 'biz'; });
+  try {
+    if (v.kind === 'manual') {
+      return [{ key: `m_${uid('w')}`, kind: 'new', wsId: null, name: v.ws.name, siteUrl: v.ws.siteUrl || '', cat: v.ws.cat || '기타', host: v.ws.siteUrl ? v.ws.siteUrl.replace(/^https?:\/\//, '').split('/')[0] : '', src: 'manual', products: (v.products || []).map((p, i) => ({ key: `mp${i}`, name: p.name, price: p.price, pick: true })), assets: 0, manual: true }];
+    }
+    let looks = [];
+    let steps = [['flow', '판매 사이트 연결'], ['cloud', '상품 페이지 찾기'], ['cloud', '제품 특징 · 소구점 정리']];
+    let title = '판매 사이트에서 제품 정보 찾기';
+    if (v.kind === 'urls') looks = v.urls.map(lookupUrl);
+    else if (v.kind === 'names') { looks = lookupNames(v.text); title = '업체 공개 정보 찾기'; steps = [['cloud', '공식 판매 사이트 찾기'], ['cloud', '상품 페이지 찾기'], ['cloud', '제품 특징 · 소구점 정리']]; }
+    else if (v.kind === 'cafe24') {
+      title = '카페24 쇼핑몰 연결';
+      steps = [['flow', '카페24 쇼핑몰 연결'], ['flow', '상품 · 판매 정보 불러오기'], ['cloud', '제품 특징 · 소구점 정리']];
+      looks = CAFE24_STORES.map((id) => { const w = masterWs(id); return { kind: 'site', wsId: id, productIds: masterProductsOf(id).filter((p) => !p.tag).map((p) => p.id), host: w.siteUrl.replace(/^https?:\/\//, ''), url: w.siteUrl }; });
+    } else if (v.kind === 'file') {
+      title = `'${v.name}' 파일 읽기`;
+      steps = [['cloud', '파일 내용 읽기'], ['cloud', '업체 · 제품 이름 찾기'], ['cloud', '제품 특징 정리']];
+      looks = lookupNames(v.name.replace(/[_\-.]+/g, ' '));
+    }
+    await envWork(convId, title, steps);
+    if (v.kind === 'cafe24' && !connsOf(S.plug, 'cafe24').some((c) => c.status === 'connected')) {
+      const at = nowIso();
+      plugSet((p) => { p.conns.pc_cafe24_env = { id: 'pc_cafe24_env', pluginId: 'cafe24', scope: 'team', wsId: null, account: mockAccount('cafe24', 'team'), perms: { read: true, write: false }, status: 'connected', connectedAt: at, connectedBy: USER.name }; });
+    }
+    if (!looks.length) {
+      await say(convId, { text: v.kind === 'file' ? `'${v.name}' 파일에서 업체와 제품 이름을 찾지 못했어요. 판매 사이트 주소를 알려 주시거나 [직접 등록하기]로 적어 주세요.` : '말씀하신 업체의 공개 판매 사이트를 찾지 못했어요. 판매 사이트 주소(예: brand.co.kr)를 알려 주시거나 [직접 등록하기]로 적어 주세요.' });
+      return null;
+    }
+    const cands = mergeCands(looks.map((l) => candOf(S, l, v.kind)));
+    envSet((e) => { for (const c of cands) e.sources.push({ src: v.kind, host: c.host, wsId: c.wsId, ok: !c.fail, at: nowIso() }); });
+    return cands;
+  } finally { envSet((e) => { e.busy = null; }); }
+}
+// 확인한 업체 · 제품을 등록해요 (같은 업체 · 제품은 한 번만, 플랜 업체 한도 안에서)
+function envRegister(cands) {
+  const plan = planOf(S);
+  const out = { ws: [], prodN: 0, limited: [] };
+  const room = () => (plan.ws == null ? Infinity : plan.ws - S.env.ws.length);
+  for (const c of cands) {
+    if (c.skip) continue;
+    const picks = (c.products || []).filter((p) => p.pick && !p.dup && String(p.name || '').trim());
+    if (c.kind === 'mock') {
+      const isNew = !S.env.ws.includes(c.wsId);
+      if (isNew && room() <= 0) { out.limited.push(c.name); continue; }
+      const w = masterWs(c.wsId);
+      if (w && (c.name.trim() !== w.name || c.cat !== w.cat)) saveWsCatalog(c.wsId, { name: c.name.trim() || w.name, siteUrl: w.siteUrl, cat: c.cat, manager: w.manager, guide: w.guide, banned: w.banned }, USER.name);
+      envSet((e) => {
+        if (isNew) e.ws.push(c.wsId);
+        for (const p of picks) if (!e.products.includes(p.id)) { e.products.push(p.id); out.prodN += 1; }
+      });
+      if (isNew) out.ws.push(c.name.trim() || w.name);
+    } else {
+      if (room() <= 0) { out.limited.push(c.name); continue; }
+      const dupWs = WORKSPACES.find((w) => w.name === c.name.trim());
+      let wid = dupWs?.id;
+      setSaveTag('new');
+      try {
+        if (!wid) { wid = saveWsCatalog(null, { name: c.name.trim() || '새 업체', siteUrl: c.siteUrl || '', cat: c.cat || '기타' }, USER.name); out.ws.push(c.name.trim()); }
+        envSet((e) => { if (!e.ws.includes(wid)) e.ws.push(wid); });
+        for (const p of picks) {
+          if (productsOf(wid).some((x) => x.name === p.name.trim())) continue;
+          const pid = saveProductCatalog(null, { ws: wid, name: p.name.trim(), price: p.price || '', status: 'selling' });
+          envSet((e) => { e.products.push(pid); });
+          out.prodN += 1;
+        }
+      } finally { setSaveTag(null); }
+    }
+  }
+  applyScope();
+  return out;
+}
+
+// 3) 광고 계정 연결
+async function envAds(convId) {
+  envSet((e) => { delete e.skip.ads; });
+  const v = await ask(convId, { type: 'env_ads', ask: true, text: '지금 운영하고 있는 광고 계정을 연결해 주세요. 기존 광고 성과를 분석하고 새로운 광고를 준비하거나 운영을 개선할 수 있어요.' }, { kind: 'env_ads', hint: '카드에서 광고 매체의 [연결하기]를 눌러 인증해 주세요. 다 연결했으면 [연결 완료]를 눌러 주세요.' });
+  if (v == null) return 'pause';
+  const ac = connectedAccts(S);
+  if (v === 'later' || !ac.length) {
+    if (!ac.length) envSet((e) => { e.skip.ads = true; });
+    await say(convId, { text: ac.length ? '알겠어요. 연결한 계정으로 이어서 준비할게요.' : '알겠어요. 광고 계정 없이도 할 수 있는 업무부터 진행할게요. 기존 성과 분석과 실제 광고 세팅은 계정을 연결하면 바로 시작할 수 있어요.' });
+    if (!ac.length) return 'ok';
+  }
+  addMsg(convId, { from: 'abloo', type: 'env_perm' });
+  await say(convId, { text: envPermText() });
+  return 'ok';
+}
+function envPermText() {
+  const ac = connectedAccts(S);
+  const plan = planOf(S);
+  const w = wk(MAIN);
+  const write = ac.filter((a) => a.perm === 'write' && a.conn !== 'expired');
+  const read = ac.filter((a) => a.perm !== 'write' && a.conn !== 'expired');
+  const exp = ac.filter((a) => a.conn === 'expired');
+  const parts = [`Shield가 연결한 광고 계정 ${ac.length}개의 권한을 확인했어요.`];
+  if (write.length) parts.push(`${write.length}개는 광고 관리까지${read.length ? `, ${read.length}개는 조회만` : ''} 할 수 있어요.`);
+  else parts.push('모두 조회 권한만 있어요.');
+  if (read.length) parts.push('조회만 되는 계정은 성과 분석과 개선 제안만 해요.');
+  if (exp.length) parts.push(`${joinNames(exp.map((a) => a.name))}${josa(exp[exp.length - 1].name, '은', '는').slice(-1)} 연결이 만료돼서 다시 연결해야 해요.`);
+  if (write.length && !plan.autoSpend) parts.push(`${plan.name} 플랜에서는 실제 광고 자동 집행 대신 광고 세팅 초안까지 준비해요.`);
+  else if (write.length) parts.push(w.adSpend === 'auto' ? '실제 집행은 설정한 광고비 한도 안에서만 해요.' : '실제 집행은 매번 먼저 여쭤본 뒤에 해요.');
+  return parts.join(' ');
+}
+
+// 4) 성과 데이터 환경 확인
+async function envData(convId) {
+  envSet((e) => { e.busy = 'data'; });
+  await envWork(convId, '성과 데이터 환경 확인', [['flow', '캠페인 · 광고 소재 불러오기'], ['flow', '전환 추적 · 데이터 세트 확인'], ['cloud', '성과 집계 기준 · 시간대 확인']]);
+  envSet((e) => { e.busy = null; e.dataChecked = true; });
+  addMsg(convId, { from: 'abloo', type: 'env_data' });
+  const d = dataChecks(S);
+  const ok = d.filter((x) => !x.noData && !x.expired);
+  const noTrack = d.filter((x) => x.tracking !== 'ok' && !x.noData && !x.expired);
+  const noData = d.filter((x) => x.noData);
+  const exp = d.filter((x) => x.expired);
+  const nm = (l) => `${joinNames(l.map((x) => x.name))}${josa(l[l.length - 1].name, '은', '는').slice(-1)}`;
+  const parts = [ok.length ? `광고 계정 ${ok.length}개에서 최근 광고 성과를 확인했어요.` : '아직 분석할 수 있는 광고 성과 데이터가 없어요.'];
+  if (noTrack.length) parts.push(`${nm(noTrack)} 전환 추적이 설정되지 않아 구매 전환과 ROAS 분석이 제한돼요. 카드의 설정 가이드를 참고해 주세요.`);
+  if (noData.length) parts.push(`${nm(noData)} 집행한 광고가 없어 성과 데이터가 부족해요.`);
+  if (exp.length) parts.push(`${nm(exp)} 연결이 만료돼 새 성과를 받아 올 수 없어요.`);
+  parts.push(ok.length ? '확인된 데이터로 할 수 있는 분석부터 먼저 진행할게요.' : '성과가 쌓이면 바로 분석을 시작할게요. 데이터가 없는 성과는 임의로 만들지 않아요.');
+  await say(convId, { text: parts.join(' ') });
+  return 'ok';
+}
+
+// 5) 에이전트 초기 정보 수집 — Master AI가 나눠 맡기고 결과를 모아요
+function envProjectFor(s) {
+  const id = 'pj_ops_env';
+  if (s.projects[id]) return s.projects[id];
+  const ws = WORKSPACES[0];
+  const at = nowIso();
+  s.projects[id] = {
+    id, kind: 'ops', env: true, convId: MAIN, title: '업무 환경 준비', product: '업무 환경', productId: null, brand: ws?.name || '', wsId: ws?.id || null, accountId: ws?.defaultAccount || null, platform: 'meta', objective: 'sales', budget: 0, execMode: 'prepare', quiet: true,
+    params: { title: '업무 환경 준비', product: '업무 환경', productId: null, brand: ws?.name || '', accountId: null, accountName: '', cat: ws?.cat || '뷰티', target: '대한민국 전체', age: [25, 54], gender: 'all', appeals: [], hooks: [] },
+    status: 'ops', stage: 'ops', createdAt: at, updatedAt: at, jobs: {}, campaignIds: [],
+  };
+  return s.projects[id];
+}
+function envParams() {
+  const ac = connectedAccts(S);
+  const r = rangeOf('30');
+  const t = perfSum(rowsIn(S, r, {}));
+  const st = ownCreativeIds(S).map((id) => creativePerf(S, id, r)?.status).filter(Boolean);
+  const cnt = (k) => st.filter((x) => x === k).length;
+  const d = dataChecks(S);
+  const w = wk(MAIN);
+  const plan = planOf(S);
+  const miss = [d.some((x) => x.tracking !== 'ok' && !x.noData) && '전환 추적 미설정 계정', !connsOf(S.plug, 'ga').some((c) => c.status === 'connected') && 'GA4 미연결', d.some((x) => x.expired) && '연결 만료 계정'].filter(Boolean);
+  const mis = ac.filter((a) => a.wsId && wsById(a.wsId) && wsById(a.wsId).name !== a.brand && wsByBrand(a.brand));
+  const ideas = [hasPerfData(S) && '기존 광고 성과 분석', cnt('decline') + cnt('fatigue') > 0 && '효율이 낮은 광고 개선', PRODUCTS.length && '신규 광고 소재 제작'].filter(Boolean);
+  return {
+    nWs: WORKSPACES.length, wsNames: WORKSPACES.map((x) => x.name), nProd: PRODUCTS.length, prodNames: PRODUCTS.map((p) => p.name), nAcct: ac.length, acctNames: ac.map((a) => a.name),
+    nCamp: perfCampaigns(S).length, nPlug: Object.values(S.plug?.conns || {}).filter((c) => c.status === 'connected').length,
+    perf: !!t.spend, spend: shortWon(t.spend || 0), roas: t.roas ? `${Math.round(t.roas)}%` : '—', cpa: t.cpa ? won(Math.round(t.cpa)) : '—',
+    win: cnt('win'), down: cnt('decline'), fatigue: cnt('fatigue'), hold: cnt('hold') + cnt('collecting'),
+    cat: WORKSPACES[0]?.cat || '뷰티', appeals: [...new Set(PRODUCTS.flatMap((p) => p.appeals || []))].slice(0, 4), nCr: ownCreativeIds(S).length,
+    nWrite: ac.filter((a) => a.perm === 'write').length, nRead: ac.filter((a) => a.perm !== 'write').length,
+    mismatch: mis.length ? mis.map((a) => `${a.name} → ${wsById(a.wsId).name}`).join(', ') : '',
+    spendText: !plan.autoSpend ? `${plan.name} 플랜 · 세팅 초안까지` : w.adSpend === 'auto' ? `일 ${won(w.spendCap)} 안에서 자동 집행` : '집행 전 확인',
+    missing: miss.join(' · '), missText: miss.length ? `놓친 설정 · ${miss.join(', ')}` : '', ideas: ideas.join(' · '),
+    product: '업무 환경', target: '대한민국 전체', radarN: 24,
+  };
+}
+async function envCollect(convId) {
+  const ac = connectedAccts(S);
+  const keys = ['env_flow', 'env_cloud', 'env_bloom', ...(ac.length ? ['env_block', 'env_shield'] : []), 'env_scout'];
+  const P = envParams();
+  let pid = null;
+  set((s) => { pid = envProjectFor(s).id; });
+  const ids = [];
+  keys.forEach((k, i) => {
+    const j = makeJob({ convId, projectId: pid, key: k, params: P, P, ord: 5 + i });
+    jlog(j, `업무 환경 준비 · ${AGENTS.master.name}${josa(AGENTS.master.name, '이', '가').slice(-1)} 배정`, 'user');
+    set((s) => { s.jobs[j.id] = j; s.projects[pid].jobs[`${k}_${j.id}`] = j.id; });
+    ids.push(j.id);
+  });
+  envSet((e) => { e.collect = { projectId: pid, jobIds: ids, at: nowIso() }; });
+  addMsg(convId, { from: 'abloo', type: 'env_team', projectId: pid, jobIds: ids });
+  scheduleAll();
+  await say(convId, { text: `${masterIga()} 에이전트들에게 초기 분석을 나눠 맡겼어요. 진행 상황은 Back Stage에서 볼 수 있어요. 분석하는 동안 몇 가지만 더 여쭤볼게요.` });
+  return 'ok';
+}
+// 초기 분석이 모두 끝나면 결과를 모아 알려 드려요
+function envCollectDone(j) {
+  const c = S.env?.collect;
+  if (!c || !c.jobIds.includes(j.id) || c.reported) return;
+  const jobs = c.jobIds.map((id) => S.jobs[id]).filter(Boolean);
+  if (!jobs.every((x) => JOB_END.includes(x.status))) return;
+  envSet((e) => { e.collect.reported = nowIso(); });
+  const P = envParams();
+  const lines = [
+    P.perf ? `Cloud · 최근 30일 ROAS ${P.roas} · CPA ${P.cpa} · 위닝 소재 ${P.win}개 · 효율 저하 ${P.down}개` : `Cloud · 광고 성과 데이터가 없어 ${P.cat} 카테고리와 제품 정보부터 분석했어요`,
+    `Bloom · 소구점 ${P.appeals.slice(0, 3).join(', ') || '정리 중'}`,
+    ...(P.nAcct ? [`Block · 광고 관리 가능 ${P.nWrite}개 · 조회만 ${P.nRead}개`, `Shield · ${P.mismatch ? `매칭 확인 필요 (${P.mismatch})` : '업체 · 계정 매칭 이상 없음'}${P.missing ? ` · ${P.missing}` : ''}`] : []),
+    `Scout · ${P.ideas ? `추천 첫 업무 ${P.ideas}` : '지금 바로 할 일은 없어요'}`,
+  ];
+  say(c.projectId ? S.projects[c.projectId]?.convId || MAIN : MAIN, { text: `초기 분석을 마쳤어요.\n${lines.map((l) => `· ${l}`).join('\n')}` });
+}
+
+// 6) 광고 운영 목표
+async function envGoal(convId) {
+  envSet((e) => { delete e.skip.goal; });
+  const prop = proposeGoals(S);
+  const savedG = WORKSPACES.find((w) => S.perf?.goals?.[w.id]);
+  const saved = savedG ? { ...S.perf.goals[savedG.id], ws: savedG.name } : null;
+  const hasData = hasPerfData(S);
+  const v = await ask(convId, {
+    type: 'env_goal', ask: true, prop, saved,
+    text: hasData ? '기존 광고 성과와 제품 정보를 살펴봤어요. 광고 운영 목표를 알려 주세요.' : '등록한 제품 정보를 살펴봤어요. 광고 운영 목표를 알려 주세요.',
+  }, { kind: 'env_goal', hint: '카드에서 목표를 고르거나, "목표 ROAS 300%"나 "AI가 정해 줘"처럼 편하게 말씀해 주세요.' });
+  if (v == null) return 'pause';
+  if (v.skip) {
+    envSet((e) => { e.skip.goal = true; });
+    await say(convId, { text: '알겠어요. 목표는 나중에 정해도 돼요. 그 전까지 광고 성과는 업종 기본 기준으로 판정해요.' });
+    return 'ok';
+  }
+  const types = v.types && v.types.length ? v.types : ['ai'];
+  const ai = types.includes('ai') || v.ai;
+  const num = (x) => (Number(String(x ?? '').replace(/[^\d.]/g, '')) || null);
+  const g = { types, margin: num(v.margin), targetRoas: num(v.targetRoas) || (ai ? prop.targetRoas : null), targetCpa: num(v.targetCpa) || (ai ? prop.targetCpa : null), targetRevenue: num(v.targetRevenue), targetPurchases: num(v.targetPurchases) || (ai && types.includes('sales') ? prop.targetPurchases || null : null), targetNewCustomers: num(v.targetNewCustomers), byAi: ai && !(num(v.targetRoas) || num(v.targetCpa)), basis: prop.basis, at: nowIso() };
+  g.breakEven = breakEvenOf(g.margin);
+  envSet((e) => { e.goal = g; });
+  for (const w of WORKSPACES) G.setGoals(w.id, { ...(g.targetRoas ? { targetRoas: g.targetRoas } : {}), ...(g.targetCpa ? { targetCpa: g.targetCpa } : {}), ...(g.breakEven ? { breakEvenRoas: g.breakEven } : {}) });
+  const vals = [g.targetRoas && `목표 ROAS ${g.targetRoas}%`, g.targetCpa && `목표 CPA ${won(g.targetCpa)}`, g.targetPurchases && `월 구매 ${g.targetPurchases.toLocaleString('ko-KR')}건`, g.targetNewCustomers && `월 신규 고객 ${g.targetNewCustomers.toLocaleString('ko-KR')}명`, g.targetRevenue && `월 매출 ${shortWon(g.targetRevenue)}`].filter(Boolean);
+  const label = types.filter((x) => x !== 'ai').map(goalLabel);
+  let text = `목표를 저장했어요${label.length ? ` · ${label.join(', ')}` : ''}${vals.length ? ` · ${vals.join(' · ')}` : ''}${g.byAi ? ` (${prop.basis === 'data' ? '최근 30일 성과' : '업종 기본값'} 기준 AI 제안)` : ''}. 성과 관리의 판정 기준에도 같이 반영했어요.`;
+  if (g.breakEven) text += ` 마진 ${g.margin}% 기준 손익분기 ROAS는 ${g.breakEven}%예요.`;
+  else if (types.includes('profit')) text += ' 제품 원가 · 수수료 · 배송비 정보가 없어 손익분기 ROAS와 순이익은 계산하지 않았어요. 마진을 알려 주시면 수익성 분석을 시작할게요.';
+  await say(convId, { text });
+  return 'ok';
+}
+
+// 7) 광고비 · 실행 권한 — 온보딩에서 정했으면 같은 질문은 다시 하지 않아요
+async function envSpendCard(convId) {
+  envSet((e) => { delete e.skip.spend; });
+  const w = wk(convId);
+  const v = await ask(convId, { type: 'env_spend', ask: true, text: '광고비와 플랜 외 추가 비용을 어떻게 쓸지 정해 주세요. 결제 수단이 없어도 저장할 수 있어요.', initial: { ...w, monthlyCap: S.env.monthlyCap || 0 } }, { kind: 'env_spend', hint: '카드에서 방식을 고르고 [이 범위로 저장]을 눌러 주세요.' });
+  if (v == null) return 'pause';
+  if (v.skip) {
+    envSet((e) => { e.skip.spend = true; });
+    await say(convId, { text: '알겠어요. 광고비가 드는 실행과 추가 결제는 그때마다 먼저 여쭤볼게요.' });
+    return 'ok';
+  }
+  G.setWork(v, ownerOf(convId));
+  envSet((e) => { e.spendSet = true; e.spendOk = true; e.monthlyCap = v.adSpend === 'auto' ? v.monthlyCap || 0 : 0; });
+  await say(convId, { text: envSpendText() });
+  return 'ok';
+}
+function envSpendText() {
+  const w = wk(MAIN);
+  const plan = planOf(S);
+  const m = S.env.monthlyCap;
+  const a = w.adSpend === 'auto' ? `광고비는 일 ${won(w.spendCap)}${m ? ` · 월 ${won(m)}` : ''} 안에서 알아서 집행할게요` : '광고비는 집행 전에 먼저 여쭤볼게요';
+  const b = w.extraCost === 'auto' ? `추가 결제는 월 ${won(w.extraCap)}까지 자동으로 해요` : '플랜 외 추가 결제는 결제 전에 확인받을게요';
+  return `저장했어요. ${a}. ${b}.${!plan.autoSpend && w.adSpend === 'auto' ? ` 지금은 ${plan.name} 플랜이라 실제 집행 대신 세팅 초안까지 준비하고, 플랜을 바꾸면 이 범위가 바로 적용돼요.` : ''}`;
+}
+async function envSpend(convId) {
+  if (S.prefs.costSkipped && !S.env.spendSet) return envSpendCard(convId);
+  const w = wk(convId);
+  const write = connectedAccts(S).filter((a) => a.perm === 'write' && a.conn !== 'expired');
+  const plan = planOf(S);
+  const options = [
+    { id: 'apply', label: `일 ${won(w.spendCap)} 안에서 알아서 집행하기`, sub: plan.autoSpend ? '온보딩에서 정한 범위 그대로' : `${plan.name} 플랜은 실제 집행 대신 세팅 초안까지 준비해요` },
+    { id: 'ask', label: '이 계정들은 집행 전에 확인받기' },
+    { id: 'edit', label: '한도 다시 정하기' },
+  ];
+  const v = await ask(convId, { type: 'question', text: `온보딩에서 정한 광고비 범위를 새로 연결한 광고 계정 ${write.length}개에도 적용할까요?`, sub: '광고 관리 권한이 있는 계정에만 적용돼요. 설정한 한도를 넘어서 집행하지 않아요.', options }, { kind: 'choice', options, hint: '카드에서 하나를 골라 주세요.' });
+  if (v == null) return 'pause';
+  if (v === 'edit') return envSpendCard(convId);
+  if (v === 'ask') G.setWork({ adSpend: 'ask' }, ownerOf(convId));
+  envSet((e) => { e.spendOk = true; });
+  await say(convId, { text: v === 'ask' ? '알겠어요. 새로 연결한 계정의 광고비는 집행 전에 먼저 여쭤볼게요.' : `좋아요. 새로 연결한 계정도 일 ${won(w.spendCap)} 안에서만 집행할게요.` });
+  return 'ok';
+}
+
+// 8) 필요한 플러그인만 제안
+async function envPlugins(convId) {
+  envSet((e) => { e.plugAsked = true; });
+  const list = pluginSuggest(S);
+  if (!list.length) return 'ok';
+  const v = await ask(convId, { type: 'env_plugins', ask: true, list, text: '맡기신 업무에 도움이 되는 서비스예요. 필요한 것만 연결해 주세요. 연결하지 않아도 할 수 있는 업무는 계속 진행해요.' }, { kind: 'env_plugins', hint: '카드에서 연결하거나 [다음으로]를 눌러 주세요.' });
+  if (v == null) return 'pause';
+  return 'ok';
+}
+
+// 9) 완료 · 첫 업무
+async function envSummary(convId) {
+  envSet((e) => { e.status = 'done'; e.doneAt = nowIso(); });
+  await say(convId, { text: '이제 광고 업무를 시작할 준비가 되었어요! 연결된 정보와 설정을 활용해서 필요한 업무를 찾아 진행할게요.' });
+  addMsg(convId, { from: 'abloo', type: 'env_summary' });
+  const started = [];
+  const p = new Set(S.env.purposes);
+  if (wk(convId).mode === 'auto' && hasPerfData(S) && (p.has('perf') || p.has('all'))) {
+    const id = G.delegateTask({ title: '기존 광고 성과 분석', key: 'cloud_perf', agent: 'cloud', wsId: WORKSPACES[0]?.id, sig: 'env_first_perf' }, { label: '첫 업무', quiet: true });
+    if (id) started.push('기존 광고 성과 분석');
+  }
+  const rd = Object.fromEntries(readiness(S).map((r) => [r.id, r.ok]));
+  const can = { '기존 광고 성과 분석하기': rd.perf, '성과가 좋은 광고 소재 찾아보기': true, '효율이 낮은 광고 개선하기': rd.improve, '신규 광고 소재 제작하기': rd.creative, '이번 주 광고 캠페인 준비하기': rd.draft, '경쟁사 광고 조사하기': true };
+  const quick = ENV_FIRST_TASKS.filter((t) => can[t] && !(started.length && t === '기존 광고 성과 분석하기'));
+  await say(convId, { text: started.length ? `맡기신 목표에 포함된 '${started.join(', ')}'은 승인된 범위 안에서 바로 시작했어요. 다른 업무도 골라 주세요.` : '어떤 업무부터 시작할까요?', quick });
+  return 'ok';
+}
+const ENV_STAGES = { purpose: envPurpose, biz: envBiz, ads: envAds, data: envData, collect: envCollect, goal: envGoal, spend: envSpend, spendCard: envSpendCard, plugins: envPlugins, summary: envSummary };
+
+// 첫 업무 추천 카드 → 실제 업무
+async function envFirstTask(convId, text) {
+  const t = text.replace(/\s/g, '');
+  if (/기존광고성과분석/.test(t)) {
+    const id = G.delegateTask({ title: '기존 광고 성과 분석', key: 'cloud_perf', agent: 'cloud', wsId: WORKSPACES[0]?.id, sig: 'env_first_perf' }, { label: '첫 업무', quiet: true });
+    await say(convId, { text: id ? 'Cloud에게 기존 광고 성과 분석을 맡겼어요. 최근 90일 성과에서 잘 된 구성과 개선할 점을 정리해 드릴게요.' : '기존 광고 성과 분석은 이미 진행 중이에요. 에이전트 업무에서 확인할 수 있어요.' });
+    return true;
+  }
+  if (/효율이낮은광고개선/.test(t)) {
+    const r = rangeOf('7');
+    const bad = ownCreativeIds(S).map((id) => ({ id, p: creativePerf(S, id, r) })).filter((x) => x.p && ['decline', 'fatigue'].includes(x.p.status));
+    if (!bad.length) { await say(convId, { text: '지금 효율이 떨어진 광고는 없어요. Scout와 Cloud가 계속 지켜보다가 생기면 알려 드릴게요.' }); return true; }
+    for (const x of bad.slice(0, 2)) G.delegateTask({ title: `'${x.p.cams[0].name}' 효율 개선 점검`, key: 'recheck', agent: 'cloud', wsId: x.p.wsId, productId: x.p.productId, params: { cpName: x.p.cams[0].name } }, { label: '첫 업무' });
+    return true;
+  }
+  if (/신규광고소재제작/.test(t)) {
+    let np = PRODUCTS.length === 1 ? PRODUCTS[0] : null;
+    if (!np) {
+      const options = PRODUCTS.slice(0, 6).map((p) => ({ id: p.id, label: `${p.brand} · ${p.name}`, sub: p.status === 'new' ? '신제품' : '판매 중' }));
+      const v = await ask(convId, { type: 'question', text: '어떤 제품의 광고 소재를 만들까요?', options }, { kind: 'choice', options, hint: '목록에서 제품을 골라 주세요.' });
+      if (v == null) return true;
+      np = productById(v);
+    }
+    G.delegateTask({ title: `${np.name} 신규 광고 소재 방향 · 카피 3안`, key: 'draft', agent: 'bloom', wsId: np.ws, productId: np.id }, { label: '첫 업무' });
+    return true;
+  }
+  return false;
+}
+
 // 제품에 맞는 광고 전략 찾기 — 등록된 제품 정보와 공개 광고(예시) 기준으로 정리해요
 async function strategyFlow(convId, tg) {
   let pid = tg.products[0] || (tg.groups[0]?.candidates.length === 1 ? tg.groups[0].candidates[0] : null);
@@ -1169,6 +1696,20 @@ async function addCampaignFlow(convId, productId, kindId) {
 async function route(convId, text, atts, accountId) {
   const creativesAtt = atts.filter((a) => a.type === 'creative');
   let intent = detectIntent(text, { hasActiveDraft: !!activeDraft(convId) });
+  // 처음 사용하는 사용자: 업무에 필요한 정보가 없으면 그 정보부터 확보해요 (다른 설정은 묻지 않아요)
+  if (S.prefs.startMode === 'new' && S.env && !S.env.legacy && !envRunning) {
+    const research = /(경쟁사|트렌드|레퍼런스|벤치마크|반응이\s*좋은|성과가\s*좋은\s*광고\s*소재)/.test(text);
+    const needProd = !PRODUCTS.length && !research && (['setup', 'project', 'clone'].includes(intent) || /(준비|세팅|셋팅|캠페인|전략|소재\s*(를|을)?\s*(만들|제작)|신규\s*광고\s*소재|영상.*(만들|제작)|상세\s*페이지.*(만들|제작))/.test(text));
+    const needAcct = !connectedAccts(S).length && /(기존\s*광고|광고\s*성과|성과\s*분석|roas|효율이\s*낮은|광고비\s*분석)/i.test(text);
+    if (needProd) { await say(convId, { text: '이 업무를 하려면 먼저 어떤 제품인지 알아야 해요. 제품 정보부터 확인할게요.' }); envFlow(convId, { only: 'biz', then: text }); return; }
+    if (needAcct) { await say(convId, { text: '기존 광고 성과를 보려면 광고 계정 연결이 필요해요. 광고 계정부터 연결할게요.' }); envFlow(convId, { only: 'ads', then: text }); return; }
+  }
+  if (ENV_FIRST_TASKS.some((x) => x.replace(/\s/g, '') === text.replace(/\s/g, '')) || /^(기존\s*광고\s*성과\s*분석|효율이\s*낮은\s*광고\s*개선|신규\s*광고\s*소재\s*제작)/.test(text.trim())) {
+    try { if (await envFirstTask(convId, text)) return; } catch (e) { console.error(e); }
+  }
+  if (/^성과가\s*좋은\s*광고\s*소재\s*찾아/.test(text.trim())) { text = '반응이 좋은 광고 소재 찾아줘'; intent = detectIntent(text); }
+  if (/^경쟁사\s*광고\s*조사/.test(text.trim())) { text = '경쟁사 광고 찾아줘'; intent = detectIntent(text); }
+  if (/^이번\s*주\s*광고\s*캠페인\s*준비하기$/.test(text.trim())) text = '이번 주 광고 캠페인을 준비해 줘';
   // 플러그인: '구글 드라이브 연결해 줘' · '연결된 플러그인 알려줘' (광고 계정 연결은 따로 처리해요)
   const plMatch = pluginByText(text);
   if (!/광고\s*계정/.test(text) && ((plMatch && /(연결|연동|붙여|추가|해제|끊어)/.test(text)) || /플러그인/.test(text))) {
@@ -1585,7 +2126,7 @@ function createTaskJob(t, by = 'u1', label = '성과 관리') {
   const np = t.productId ? productById(t.productId) : null;
   let pid = null;
   if (np) pid = ensureProjectFor(np, MAIN);
-  else { const ws = wsById(t.wsId) || WORKSPACES[0]; set((s) => { pid = opsProjectFor(s, { productId: null, wsId: ws.id, accountId: ws.defaultAccount, convId: MAIN, createdAt: nowIso() }).id; }); }
+  else { const ws = wsById(t.wsId) || WORKSPACES[0]; set((s) => { pid = ws ? opsProjectFor(s, { productId: null, wsId: ws.id, accountId: ws.defaultAccount, convId: MAIN, createdAt: nowIso() }).id : envProjectFor(s).id; }); }
   const pr = S.projects[pid];
   const j = makeJob({ convId: MAIN, projectId: pid, key: t.key, title: t.title, params: t.params || null, P: pr?.params || {}, ord: 72, agent: t.agent });
   j.perfTask = t.sig || null;
@@ -2282,6 +2823,7 @@ async function finishJob(id) {
   }
   jpatch(id, (x) => { x.status = 'done'; x.finishedAt = nowIso(); x.action = j.key === 'block_live' ? '광고 집행 중 · 운영 모니터링' : j.key === 'shield_risk' ? '위험 수준 낮음 · 활성화 가능' : '업무 완료'; x.artifacts = sc.artifacts(P, x); x.evidence = sc.evidence(P, x); jlog(x, '업무 완료'); });
   scheduleAll();
+  if (/^env_/.test(j.key)) envCollectDone(S.jobs[id]);
   if (j.key === 'shield_risk' && pr) {
     if (!pr.quiet) await say(pr.convId, { text: `Shield가 활성화 전 위험을 점검했어요. 위험 수준은 낮아요.\n- 예산 상한: 일 ${won(pr.budget)} · 30일 최대 ${won(pr.budget * 30)}\n- 타깃 중복 12% · 학습 기간 3~5일은 성과가 흔들릴 수 있어요\n- 일 예산 80% 소진, CPA 급등 때 바로 알려 드려요` }, 900);
     await requestActivation(pr.id);
@@ -2879,6 +3421,10 @@ export const G = {
     const c = conv(S, convId);
     const p = c.ctx.pending;
     if (p) {
+      if (p.kind === 'env_ads') {
+        const pl = /(메타|meta|페이스북|인스타)/i.test(text) ? 'meta' : /(구글|google|유튜브)/i.test(text) ? 'google' : /(틱톡|tiktok)/i.test(text) ? 'tiktok' : /(네이버|naver)/i.test(text) ? 'naver' : /(카카오|kakao)/i.test(text) ? 'kakao' : /atms/i.test(text) ? 'atms' : null;
+        if (pl && !/(나중|건너|완료)/.test(text)) { emit({ type: 'modal', modal: { type: 'connect', platformId: pl } }); say(convId, { text: `${PLATFORM_META[pl].name} 인증 창을 열었어요. 인증을 마치면 연결할 계정과 업체를 고를 수 있어요.` }); return convId; }
+      }
       const v = parsePending(p, text);
       if (v !== undefined) { resolvePending(convId, p.msgId, v); return convId; }
       const intent = detectIntent(text, { hasActiveDraft: !!activeDraft(convId) });
@@ -3287,6 +3833,21 @@ export const G = {
     const at = nowIso();
     setPrefs({ onbDone: true, onbStep: null, onbPending: null, policyVersion: S.prefs.policyVersion || POLICY_VERSION, policyAt: S.prefs.policyAt || at, costSkipped: !!skipped });
     S = init('fresh');
+    // 처음 사용하는 사용자: Free 플랜으로 시작하고, 메인 채팅에서 업무 환경을 대화로 준비해요
+    if (S.prefs.startMode === 'new' && !S.env?.legacy) {
+      S = { ...S, env: ENV_INIT() };
+      saveEnv(S.env);
+      applyScope();
+      const plan = planOf(S);
+      set((s) => {
+        const c = conv(s, MAIN) || (s.conversations = [emptyThread()], s.conversations[0]);
+        c.messages.push({ id: uid('m'), from: 'system', type: 'system', at, text: `${plan.name} 플랜이 적용됐어요 · 월 ${fmtCr(plan.credits)} 크레딧 · 결제 수단 없이 바로 쓸 수 있어요` });
+        c.updatedAt = at;
+      });
+      persist();
+      setTimeout(() => { envFlow(MAIN).catch((e) => console.error(e)); }, 500);
+      return MAIN;
+    }
     set((s) => {
       const c = conv(s, MAIN) || (s.conversations = [emptyThread()], s.conversations[0]);
       c.messages.push({
@@ -3299,7 +3860,7 @@ export const G = {
     persist();
     return MAIN;
   },
-  restartOnboarding() { waiters.clear(); try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ } clearBilling(); clearRoutine(); clearPerf(); setPrefs({ introDone: false, onbDone: false, authed: false, startMode: null, onbPending: null, onbStep: null }); S = init('fresh'); S.bill = freshBilling('free'); saveBilling(S.bill); subs.forEach((f) => f()); },
+  restartOnboarding() { waiters.clear(); envRunning = false; try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ } clearBilling(); clearRoutine(); clearPerf(); clearEnv(); setPrefs({ introDone: false, onbDone: false, authed: false, startMode: null, onbPending: null, onbStep: null }); S = init('fresh'); S.bill = freshBilling('free'); saveBilling(S.bill); subs.forEach((f) => f()); },
   // 업무 진행 방식 · 확인 조건 바꾸기
   setWork(patch, uid = 'u1') {
     const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => ['mode', 'extraCost', 'extraCap', 'adSpend', 'spendCap', 'wsShares'].includes(k)));
@@ -3632,12 +4193,21 @@ export const G = {
   },
   // 업체 · 제품 추가와 수정 (Mock 레지스트리 · 이 브라우저에 저장)
   saveWorkspace(id, fields) {
-    const wid = saveWsCatalog(id, fields, nameOf(S.userId));
+    // 처음 사용하는 사용자가 직접 추가한 업체도 업무 환경에 함께 등록해요
+    const scoped = S.prefs.startMode === 'new' && S.env && !S.env.legacy;
+    if (scoped && !id) setSaveTag('new');
+    let wid;
+    try { wid = saveWsCatalog(id, fields, nameOf(S.userId)); } finally { setSaveTag(null); }
+    if (scoped && !S.env.ws.includes(wid)) { envSet((e) => { e.ws.push(wid); delete e.skip.biz; e.sources.push({ src: 'manual', wsId: wid, ok: true, at: nowIso() }); }); applyScope(); }
     set((s) => { s.catalogV = (s.catalogV || 0) + 1; for (const p of Object.values(s.projects || {})) if (p.wsId === wid) { p.brand = wsById(wid).name; if (p.params) p.params.brand = p.brand; } });
     return wid;
   },
   saveProduct(id, fields) {
-    const pid = saveProductCatalog(id, fields);
+    const scoped = S.prefs.startMode === 'new' && S.env && !S.env.legacy;
+    if (scoped && !id) setSaveTag('new');
+    let pid;
+    try { pid = saveProductCatalog(id, fields); } finally { setSaveTag(null); }
+    if (scoped && !S.env.products.includes(pid)) { envSet((e) => { e.products.push(pid); }); applyScope(); }
     syncAiCreatives();
     set((s) => { s.catalogV = (s.catalogV || 0) + 1; });
     return pid;
@@ -3773,10 +4343,21 @@ export const G = {
   },
   // 시작 화면: 처음 사용하는 사용자는 심해 온보딩부터, 숙련된 사용자는 이미 쓰던 상태(지난 대화 · 진행 중인 프로젝트 · Pro 플랜 · 업무 루틴)로 시작해요
   startAs(mode) {
-    if (mode !== 'pro') { setPrefs({ startMode: 'new', startAt: nowIso() }); return; }
+    if (mode !== 'pro') {
+      // 처음 사용하는 사용자: 업체 · 광고 계정 · 플러그인 없이 시작해요 (숙련된 사용자 데이터와 따로 관리)
+      purgeTagged('new');
+      saveEnv(ENV_INIT());
+      const pl = emptyPlugins();
+      savePlugins(pl);
+      setPrefs({ startMode: 'new', startAt: nowIso() });
+      set((s) => { s.plug = pl; s.env = ENV_INIT(); s.platforms = PLATFORMS_EMPTY(); s.campaigns = []; s.projects = {}; s.jobs = {}; });
+      applyScope();
+      return;
+    }
     waiters.clear();
+    envRunning = false;
     try { localStorage.removeItem(LS_STATE); } catch (e) { /* noop */ }
-    clearBilling(); clearRoutine(); clearPerf();
+    clearBilling(); clearRoutine(); clearPerf(); clearEnv(); purgeTagged('new'); clearPlugins();
     const at = nowIso();
     setPrefs({
       startMode: 'pro', startAt: nowIso(), introDone: true, authed: true, authProvider: 'google', authEmail: 'seoyeon.lee@atomos.example.com', onbDone: true, onbStep: null, onbPending: null,
@@ -3799,6 +4380,74 @@ export const G = {
     subs.forEach((f) => f());
     persist();
     setTimeout(() => { try { briefTick(); } catch (e) { /* noop */ } }, 400);
+  },
+  // ---------- 업무 환경 설정 ----------
+  envAnswer(convId, msgId, value, label) {
+    updMsg(convId, msgId, (m) => { m.values = value; });
+    if (label) addMsg(convId, { from: 'user', type: 'text', text: label });
+    resolvePending(convId, msgId, value);
+  },
+  // 진행 상태 카드에서 이어서 하기 · 특정 단계만 다시 하기
+  envResume(convId = MAIN, step = null) {
+    const p = envPend(convId);
+    if (p) return { msgId: p.msgId };
+    if (envRunning || !S.env || S.env.legacy) return null;
+    const ac = connectedAccts(S);
+    const only = !step ? null : step === 'biz' ? 'biz' : step === 'ads' ? 'ads' : step === 'data' ? (ac.length ? 'data' : 'ads') : step === 'goal' ? 'goal' : step === 'spend' ? 'spendCard' : step === 'purpose' ? 'purpose' : null;
+    if (only === 'data') envSet((e) => { e.dataChecked = false; });
+    if (S.env.status === 'done' && !only) return null;
+    envFlow(convId, { only });
+    return null;
+  },
+  // 처음부터 다시 설정: 이미 등록한 업체 · 연결한 계정은 그대로 두고, 질문만 다시 시작해요
+  envRestart(convId = MAIN) {
+    const p = envPend(convId);
+    if (p) resolvePending(convId, p.msgId, null);
+    envSet((e) => { Object.assign(e, { status: 'idle', purposes: [], purposeText: '', skip: {}, goal: null, spendOk: false, spendSet: false, dataChecked: false, collect: null, plugAsked: false, doneAt: null, barHidden: false }); });
+    setTimeout(() => { envFlow(convId).catch((e) => console.error(e)); }, 300);
+  },
+  envBar(patch) { envSet((e) => { Object.assign(e, patch); }); },
+  // 광고 계정 연결 (매체 인증 뒤 고른 계정 · 연결할 업체) — 같은 계정은 한 번만 연결해요
+  envConnect(pid, { rows = [], scopes = {} } = {}) {
+    const uni = universeOf(pid);
+    const at = nowIso();
+    const reg = rows.filter((r) => r.register && r.wsId && !(S.env?.ws || []).includes(r.wsId));
+    if (reg.length && S.env && !S.env.legacy) {
+      envSet((e) => {
+        for (const r of reg) {
+          if (!e.ws.includes(r.wsId)) e.ws.push(r.wsId);
+          for (const p of masterProductsOf(r.wsId)) if (!p.tag && !e.products.includes(p.id)) e.products.push(p.id);
+          e.sources.push({ src: 'account', wsId: r.wsId, ok: true, at });
+        }
+      });
+      applyScope();
+    }
+    let n = 0;
+    set((s) => {
+      let p = s.platforms.find((x) => x.id === pid);
+      if (!p) { p = { id: pid, status: 'disconnected', accounts: [] }; s.platforms.push(p); }
+      const before = new Set(connectedAccts(s).map((a) => a.id));
+      for (const r of rows) {
+        const u = uni.find((a) => a.id === r.accountId);
+        if (!u || before.has(u.id)) continue;
+        const perm = u.api === 'write' && scopes.manage !== false ? 'write' : 'read';
+        p.accounts.push({
+          id: u.id, name: u.name, extId: u.extId, brand: u.brand, brandShort: u.brandShort, perm, currency: u.currency, tz: u.tz, biz: u.biz, wsId: r.wsId || null, run: !!scopes.run && perm === 'write', via: u.via || null,
+          ...(u.st === 'expired' ? { conn: 'expired', expiredAt: at } : {}), ...(u.st === 'disabled' ? { disabled: true } : {}),
+        });
+        n += 1;
+        for (const c of CAMPAIGNS_INIT) if (c.accountId === u.id && ['active', 'paused'].includes(c.status) && !s.campaigns.some((x) => x.id === c.id)) s.campaigns.push(accountCampaign(c));
+      }
+      if (n) {
+        p.status = 'connected';
+        p.connectedAt = p.connectedAt || at;
+        p.connectedBy = p.connectedBy || USER.name;
+        s.executions.unshift({ id: uid('ex'), title: `${PLATFORM_META[pid].name} 계정 연동`, type: '계정 연동', requester: USER.name, accountId: rows[0]?.accountId || null, at, status: 'done', campaignId: null, convId: null, changes: [{ k: '연결된 계정', b: '—', a: `${n}개 (${scopes.manage !== false ? '조회 · 광고 관리' : '조회'})` }], approval: { by: USER.name, at, method: '매체 인증 · 권한 동의' }, log: [{ at, s: 'done', t: `${n}개 계정 연결` }] });
+        assignCampaigns(s);
+      }
+    });
+    if (S.env && !S.env.legacy && n) envSet((e) => { e.dataChecked = false; e.spendOk = false; });
+    return n;
   },
   // ---------- 성과 관리 ----------
   delegateTask(t, { by = 'u1', label = '성과 관리', quiet = false } = {}) {

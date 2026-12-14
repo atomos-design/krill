@@ -11,8 +11,8 @@ import { CREATIVES, CATEGORIES, FORMATS, MEDIA, DATA_TODAY } from './data.js';
 import { fmtDate, daysBetween, parseDay, secs, won, num } from './utils.js';
 import { creativeById } from './agent.js';
 import { PanelHeader } from './draft.jsx';
-import { creativePerf, rangeOf, OBJECTIVES, METRIC, fmtMetric, change, changeP, dataSource, extSignals, signalLabel, EXT_SIGNALS, tagsOf, topTags, allTagValues, TAG_GROUPS, hasHistory, ownCreativeIds, STATUS as PSTATUS } from './perf.js';
-import { productById } from './workspaces.js';
+import { creativePerf, rangeOf, OBJECTIVES, METRIC, fmtMetric, change, changeP, dataSource, extSignals, signalLabel, EXT_SIGNALS, tagsOf, topTags, allTagValues, TAG_GROUPS, hasHistory, ownCreativeIds, acctOn, STATUS as PSTATUS } from './perf.js';
+import { productById, WORKSPACES } from './workspaces.js';
 
 const DATE_OPTS = [{ id: 'all', label: '전체 기간' }, { id: '7', label: '최근 7일' }, { id: '30', label: '최근 30일' }, { id: '90', label: '최근 90일' }];
 const SOURCE_OPTS = [{ id: 'all', label: '전체 소재' }, { id: 'own', label: '자사 소재' }, { id: 'external', label: '외부 광고' }];
@@ -94,7 +94,8 @@ export function Library() {
     return () => clearTimeout(t);
   }, [q, f, tab, sort, retry]);
 
-  const ownVisible = (c) => hasHistory(state) || c.made || ownCreativeIds(state).includes(c.id);
+  // 자사 광고: 연결된 광고 계정의 소재 · KRILL로 만든 소재만 보여요 (처음 사용하는 사용자는 계정을 연결하면 생겨요)
+  const ownVisible = (c) => c.made || ownCreativeIds(state).includes(c.id) || (acctOn(state, c.accountId) && WORKSPACES.some((w) => w.name === c.brand));
   const pool = CREATIVES.filter((c) => c.source !== 'own' || ownVisible(c));
   const counts = { all: pool.length, own: pool.filter((c) => c.source === 'own').length, ext: pool.filter((c) => c.source !== 'own').length, fav: state.favorites.length };
   const sorts = SORTS[tab] || SORTS.all;

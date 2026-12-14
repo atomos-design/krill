@@ -216,6 +216,9 @@ export function loadPlugins() {
   } catch (e) { /* noop */ }
   return seed();
 }
+// 처음 사용하는 사용자는 연결된 플러그인 없이 시작해요 · 숙련된 사용자는 기본 연결로 다시 시작해요
+export const emptyPlugins = () => ({ conns: {}, uses: [], done: {} });
+export function clearPlugins() { try { localStorage.removeItem(LS); } catch (e) { /* noop */ } }
 export function savePlugins(plug) {
   try { localStorage.setItem(LS, JSON.stringify({ conns: plug.conns, uses: (plug.uses || []).slice(0, 120), done: plug.done || {} })); } catch (e) { /* noop */ }
 }

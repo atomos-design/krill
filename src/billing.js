@@ -47,11 +47,13 @@ export const CREDIT_COST = {
   flow: 0, flow_share: 0, scout: 0, shield_check: 0, shield_review: 0, shield_risk: 0, block_check: 0, block_live: 0, plugin_catchup: 0,
   flow_report: 5, cloud: 15, cloud_comp: 3, cloud_perf: 10, cloud_aud: 2, draft: 2, block: 5, block_more: 5, recheck: 3,
   bloom_video: 50, bloom_detail: 80,
+  env_flow: 0, env_cloud: 3, env_bloom: 2, env_block: 0, env_shield: 0, env_scout: 0,
 };
 export const CREDIT_TASK = {
   flow: '기본 업무 · 데이터 연결', flow_report: '외부 데이터 수집 · 정리', flow_share: '결과 공유', cloud: '심층 시장 조사', cloud_comp: '간단한 경쟁사 조사', cloud_perf: '광고 성과 분석', cloud_aud: '타깃 반응 분석',
   draft: '광고 문구 생성', create: '광고 이미지 생성', block: '광고 캠페인 세팅', block_more: '광고 캠페인 세팅', recheck: '캠페인 재점검', bloom_video: '광고 영상 1종 생성', bloom_detail: '상세페이지 제작',
   scout: '업무 탐색 · 제안', shield_check: '품질 · 권한 검수', shield_review: '품질 · 권한 검수', shield_risk: '품질 · 권한 검수',
+  env_flow: '업무 환경 연결', env_cloud: '초기 성과 분석', env_bloom: '브랜드 · 소구점 분석', env_block: '실행 범위 확인', env_shield: '매칭 · 권한 검수', env_scout: '업무 탐색 · 제안',
 };
 export function jobCredit(j) {
   if (!j || j.driven) return 0;

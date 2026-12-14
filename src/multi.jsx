@@ -5,7 +5,7 @@ import {
   FolderKanban, MonitorPlay, Link2, Radio, Ban, ChevronRight, ArrowLeft, Store, ListChecks, CircleCheck, CircleAlert, Clock, Pause, Info, Coins,
   Megaphone, Sparkles, CircleStop, Eye, Building2, Package, Wallet, ScrollText, Activity, Layers, MessageSquare, Check, ShieldCheck, Plus, LoaderCircle, Pencil, Globe, ExternalLink,
 } from 'lucide-react';
-import { G, useStore, accountById, batchItemState, accountIssue, planOf, occupies, JOB_LIVE, threadOf, prefOf, campaignsOfProject } from './store.jsx';
+import { G, MAIN, useStore, accountById, batchItemState, accountIssue, planOf, occupies, JOB_LIVE, threadOf, prefOf, campaignsOfProject } from './store.jsx';
 import { CampaignList } from './campaigns.jsx';
 import { HistoryView, StatusBoard, MonthCalendar, VIEW_FORMATS } from './history.jsx';
 import { PlatformMark } from './brand.jsx';
@@ -719,12 +719,18 @@ export function WorkspacesPage() {
           </div>
           <div className="mp-hact">
             <Button variant="secondary" icon={Plus} onClick={() => actions.setModal({ type: 'wsForm' })}>업체 추가</Button>
-            <Button variant="primary" icon={ListChecks} onClick={() => actions.send('이번 주 광고할 제품들을 찾아서 준비해 줘')}>이번 주 광고 일괄 준비</Button>
+            <Button variant="primary" icon={ListChecks} disabled={!PRODUCTS.length} onClick={() => actions.send('이번 주 광고할 제품들을 찾아서 준비해 줘')}>이번 주 광고 일괄 준비</Button>
           </div>
         </div>
+        {!WORKSPACES.length && (
+          <div className="card mp-wsempty">
+            <Empty title="아직 등록된 업체가 없어요" desc="판매 사이트 주소만 알려 주시면 에이전트가 업체와 제품 정보를 찾아서 등록해요. 직접 추가해도 돼요."
+              actions={<><Button variant="primary" onClick={() => { actions.goChat(); const r = G.envResume(MAIN, 'biz'); if (r?.msgId) actions.openConv(MAIN, { msgId: r.msgId }); }}>채팅으로 등록하기</Button><Button variant="secondary" icon={Plus} onClick={() => actions.setModal({ type: 'wsForm' })}>직접 추가</Button></>} />
+          </div>
+        )}
         <div className="mp-wsl">
           {WORKSPACES.map((w) => {
-            const accs = state.platforms.flatMap((pl) => pl.accounts.map((a) => ({ ...a, platform: pl.id }))).filter((a) => wsMatchesBrand(w, a.brand));
+            const accs = state.platforms.flatMap((pl) => pl.accounts.map((a) => ({ ...a, platform: pl.id }))).filter((a) => (a.wsId ? a.wsId === w.id : wsMatchesBrand(w, a.brand)));
             const live = Object.values(state.projects || {}).filter((p) => p.wsId === w.id && p.status === 'live' && p.autoSpent).reduce((a, p) => a + p.budget, 0);
             const isOpen = open === w.id;
             const nProj = Object.values(state.projects || {}).filter((p) => p.wsId === w.id && !['stopped', 'failed'].includes(p.status)).length;

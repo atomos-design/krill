@@ -436,3 +436,86 @@ JOB_SCRIPTS.bloom_detail = {
   artifacts: () => [{ k: 'doc', label: '상세페이지 시안', sub: '860px · 8개 섹션' }],
   evidence: () => ['제품 정보', '경쟁사 상세페이지 구성'],
 };
+
+// ---------- 업무 환경 준비 (처음 사용하는 사용자) ----------
+// 업체 · 광고 계정을 연결하면 Master AI가 에이전트들에게 초기 분석을 나눠 맡겨요. 결과는 Back Stage에서 볼 수 있어요.
+const envList = (a, n = 3) => (a && a.length ? `${a.slice(0, n).join(', ')}${a.length > n ? ` 외 ${a.length - n}개` : ''}` : '없음');
+JOB_SCRIPTS.env_flow = {
+  agent: 'flow', tool: 'workspace', tab: '연결', title: '업체 · 광고 계정 연결 정리', stage: 1, aux: true,
+  goal: '업체별로 제품과 광고 계정을 연결하고, 프로젝트와 캠페인을 이어 붙여요. 다른 업체 자료가 섞이지 않게 나눠 둬요.',
+  doneWhen: '업체마다 제품 · 광고 계정 · 캠페인이 연결되면 완료예요.',
+  deps: [],
+  steps: [
+    { act: '업체별 제품 연결 중', ms: 1500, log: (p) => `업체 ${p.nWs}곳 · 제품 ${p.nProd}개 연결 · ${envList(p.wsNames)}` },
+    { act: '광고 계정 연결 확인 중', ms: 1500, log: (p) => (p.nAcct ? `광고 계정 ${p.nAcct}개 · ${envList(p.acctNames)}` : '연결된 광고 계정 없음 · 제품 정보로 할 수 있는 업무부터 준비') },
+    { act: '캠페인 · 프로젝트 연결 중', ms: 1300, log: (p) => (p.nCamp ? `기존 캠페인 ${p.nCamp}개를 업체별 운영 프로젝트에 연결` : '연결할 기존 캠페인 없음') },
+    { act: '외부 서비스 접근 상태 확인 중', ms: 1200, log: (p) => `플러그인 ${p.nPlug}개 연결 · 데이터 접근 상태 정상` },
+  ],
+  artifacts: (p) => [{ k: 'doc', label: '업무 환경 연결 현황', sub: `업체 ${p.nWs}곳 · 광고 계정 ${p.nAcct}개` }],
+  evidence: () => ['등록한 판매 사이트', '연결한 광고 계정'],
+};
+JOB_SCRIPTS.env_cloud = {
+  agent: 'cloud', tool: 'radar', tab: '성과', title: '최근 광고 성과 분석', stage: 2, aux: true,
+  goal: '연결된 광고 계정의 최근 성과에서 광고비 · ROAS · CPA · 전환 흐름과 위닝 · 효율 저하 소재를 찾아요. 성과 데이터가 없으면 제품과 시장 정보부터 분석해요.',
+  doneWhen: '성과 요약과 개선 기회가 정리되면 완료예요.',
+  deps: [],
+  steps: [
+    { act: '최근 30일 성과 불러오는 중', ms: 1800, log: (p) => (p.perf ? `최근 30일 · 광고비 ${p.spend} · ROAS ${p.roas} · CPA ${p.cpa}` : '광고 성과 데이터 없음 · 제품 · 시장 정보 분석으로 진행') },
+    { act: '위닝 · 효율 저하 소재 확인 중', ms: 1700, log: (p) => (p.perf ? `위닝 소재 ${p.win}개 · 효율 저하 ${p.down}개 · 판정 보류 ${p.hold}개` : `${p.cat} 카테고리 공개 광고 흐름 확인`) },
+    { act: '운영 패턴 · 개선 기회 정리 중', ms: 1600, log: (p) => (p.perf ? '운영 패턴 · 상위 소재 집중 · 일 예산 변동 적음' : '목표 초안을 위한 업종 기준 정리') },
+  ],
+  artifacts: (p) => [{ k: 'chart', label: p.perf ? '최근 30일 성과 요약' : '제품 · 시장 분석 요약', sub: p.perf ? `ROAS ${p.roas} · CPA ${p.cpa}` : `${p.cat} 카테고리` }],
+  evidence: (p) => [p.perf ? '연결된 광고 계정 성과 (최근 30일)' : '등록한 제품 정보'],
+};
+JOB_SCRIPTS.env_bloom = {
+  agent: 'bloom', tool: 'studio', tab: '브랜드', title: '브랜드 톤 · 소구점 분석', stage: 2, aux: true,
+  goal: '기존 광고 소재와 제품 정보에서 소구점과 브랜드 톤앤매너를 정리하고 앞으로 만들 콘텐츠 방향을 잡아요.',
+  doneWhen: '소구점과 콘텐츠 방향이 정리되면 완료예요.',
+  deps: [],
+  steps: [
+    { act: '기존 광고 소재 살펴보는 중', ms: 1600, log: (p) => (p.nCr ? `기존 소재 ${p.nCr}개 · 형식과 첫 장면 확인` : '기존 소재 없음 · 상세페이지 기준으로 확인') },
+    { act: '제품 소구점 정리 중', ms: 1600, log: (p) => `소구점 · ${envList(p.appeals)}` },
+    { act: '톤앤매너 · 콘텐츠 방향 정리 중', ms: 1500, log: '톤앤매너 · 결과를 먼저 보여 주는 구성, 담백한 문장' },
+  ],
+  artifacts: (p) => [{ k: 'doc', label: '콘텐츠 제작 방향', sub: `소구점 ${Math.min(3, (p.appeals || []).length)}개 · 톤앤매너` }],
+  evidence: () => ['기존 광고 소재', '제품 상세페이지'],
+};
+JOB_SCRIPTS.env_block = {
+  agent: 'block', tool: 'adset', tab: '계정', title: '캠페인 구조 · 실행 범위 확인', stage: 2, aux: true,
+  goal: '기존 캠페인 구조와 운영 규칙을 확인하고, 계정마다 KRILL이 실행할 수 있는 범위를 정리해요. 광고는 바꾸지 않아요.',
+  doneWhen: '계정별 실행 가능 범위가 정리되면 완료예요.',
+  deps: [],
+  steps: [
+    { act: '기존 캠페인 구조 확인 중', ms: 1600, log: (p) => `캠페인 ${p.nCamp}개 · 목적별 구조 확인` },
+    { act: '계정 실행 범위 확인 중', ms: 1500, log: (p) => `광고 관리 가능 ${p.nWrite}개 · 조회만 ${p.nRead}개` },
+    { act: '신규 세팅에 필요한 정보 확인 중', ms: 1300, log: '픽셀 · 랜딩 페이지 · 네이밍 규칙 확인' },
+  ],
+  artifacts: (p) => [{ k: 'doc', label: '계정별 실행 범위', sub: `관리 ${p.nWrite}개 · 조회 ${p.nRead}개` }],
+  evidence: () => ['연결한 광고 계정 권한', '기존 캠페인 설정'],
+};
+JOB_SCRIPTS.env_shield = {
+  agent: 'shield', tool: 'guard', tab: '검수', title: '계정 매칭 · 권한 검수', stage: 2, aux: true,
+  goal: '업체와 광고 계정이 바르게 연결됐는지, 접근 · 실행 권한과 광고비 범위가 맞는지, 빠진 데이터가 없는지 확인해요.',
+  doneWhen: '매칭 · 권한 · 데이터 검수가 끝나면 완료예요.',
+  deps: [],
+  steps: [
+    { act: '업체 · 계정 매칭 검수 중', ms: 1500, log: (p) => (p.mismatch ? `확인 필요 · ${p.mismatch}` : '업체 · 광고 계정 매칭 이상 없음') },
+    { act: '접근 · 실행 권한 확인 중', ms: 1400, log: (p) => `실행 권한 · ${p.spendText}` },
+    { act: '데이터 오류 · 누락 확인 중', ms: 1400, log: (p) => (p.missing ? `누락 · ${p.missing}` : '데이터 누락 없음') },
+  ],
+  artifacts: () => [{ k: 'doc', label: '매칭 · 권한 검수 결과', sub: '업체 · 계정 · 광고비 범위' }],
+  evidence: () => ['업체 등록 정보', '광고 계정 권한', '업무 진행 방식 설정'],
+};
+JOB_SCRIPTS.env_scout = {
+  agent: 'scout', tool: 'scout', tab: '신호 탐색', title: '놓치고 있는 업무 찾기', stage: 3, aux: true,
+  goal: '기존 광고와 제품 정보에서 개선할 수 있는 업무, 새 소재 기회, 놓치고 있는 마케팅 업무를 찾아요. 근거가 있을 때만 제안해요.',
+  doneWhen: '근거 있는 제안을 정리하면 완료예요.',
+  deps: [],
+  steps: [
+    { act: '개선할 광고 찾는 중', ms: 1700, log: (p) => (p.perf ? `개선 후보 · 효율 저하 ${p.down}개 · 피로 의심 ${p.fatigue}개` : '연결된 광고 없음 · 광고 계정 연결 후 다시 찾아요') },
+    { act: '새 소재 기회 찾는 중', ms: 1500, log: (p) => (p.nProd ? `신규 소재 기회 · ${envList(p.prodNames, 2)}` : '등록된 제품 없음') },
+    { act: '놓친 업무 정리 중', ms: 1300, log: (p) => p.missText || '놓친 업무 없음' },
+  ],
+  artifacts: (p) => [{ k: 'idea', label: '추천 첫 업무', sub: p.ideas || '광고 성과 분석 · 소재 제작' }],
+  evidence: () => ['연결된 캠페인', '등록한 제품'],
+};

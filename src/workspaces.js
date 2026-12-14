@@ -124,10 +124,44 @@ export const PRODUCTS = [
   },
 ].map((p) => ({ ...p, brand: WORKSPACES.find((w) => w.id === p.ws).name }));
 
+// ---------- 보이는 범위 (처음 사용하는 사용자는 직접 등록한 업체 · 제품만 써요) ----------
+// MASTER_*는 전체 목록, WORKSPACES · PRODUCTS는 지금 사용자에게 보이는 목록이에요.
+const MASTER_WS = [...WORKSPACES];
+const MASTER_PR = [...PRODUCTS];
+let SCOPE = null; // null: 숙련된 사용자 (기존 업체 전체) · { ws:Set, products:Set }: 처음 사용하는 사용자
+function refreshScope() {
+  const okW = (w) => (SCOPE ? SCOPE.ws.has(w.id) : !w.tag);
+  const okP = (p) => (SCOPE ? SCOPE.products.has(p.id) && SCOPE.ws.has(p.ws) : !p.tag);
+  WORKSPACES.splice(0, WORKSPACES.length, ...MASTER_WS.filter(okW));
+  PRODUCTS.splice(0, PRODUCTS.length, ...MASTER_PR.filter(okP));
+}
+export function setScope(sc) {
+  SCOPE = sc ? { ws: new Set(sc.ws || []), products: new Set(sc.products || []) } : null;
+  refreshScope();
+}
+export const scoped = () => !!SCOPE;
+export const allWorkspaces = () => MASTER_WS;
+export const allProducts = () => MASTER_PR;
+export const masterWs = (id) => MASTER_WS.find((w) => w.id === id) || null;
+export const masterProduct = (id) => MASTER_PR.find((p) => p.id === id) || null;
+export const masterProductsOf = (wsId) => MASTER_PR.filter((p) => p.ws === wsId);
+// 처음 사용하는 사용자가 만든 업체 · 제품 기록을 지워요 (다시 시작할 때)
+export function purgeTagged(tag = 'new') {
+  const cat = loadCatalog();
+  for (const [k, v] of Object.entries(cat.ws || {})) if (v.tag === tag) delete cat.ws[k];
+  for (const [k, v] of Object.entries(cat.products || {})) if (v.tag === tag) delete cat.products[k];
+  saveCatalog(cat);
+  for (let i = MASTER_WS.length - 1; i >= 0; i--) if (MASTER_WS[i].tag === tag) MASTER_WS.splice(i, 1);
+  for (let i = MASTER_PR.length - 1; i >= 0; i--) if (MASTER_PR[i].tag === tag) MASTER_PR.splice(i, 1);
+  refreshScope();
+}
+
 export const wsById = (id) => WORKSPACES.find((w) => w.id === id) || null;
 // 광고 계정의 브랜드 이름으로 업체 찾기 — 업체 이름을 바꿔도 예전 이름으로 연결된 계정은 그대로 따라와요
 export const wsMatchesBrand = (w, brand) => !!w && !!brand && (w.name === brand || (w.prevNames || []).includes(brand));
 export const wsByBrand = (brand) => WORKSPACES.find((w) => wsMatchesBrand(w, brand)) || null;
+// 광고 계정이 연결된 업체 — 사용자가 고른 업체가 있으면 그걸 따르고, 없으면 계정의 브랜드 이름으로 찾아요
+export const wsOfAcct = (a) => (a?.wsId ? wsById(a.wsId) : wsByBrand(a?.brand));
 export const productById = (id) => PRODUCTS.find((p) => p.id === id) || null;
 export const productsOf = (wsId) => PRODUCTS.filter((p) => p.ws === wsId);
 export const wsOfProduct = (pid) => wsById(productById(pid)?.ws);
@@ -173,6 +207,9 @@ const WS_COLORS = ['#e3b5a4', '#9fc3d6', '#c9c08f', '#b6a6cf', '#9fcfbf', '#d9a7
 const SCENE_BY_CAT = { 뷰티: 'serum', 식품: 'food', 카케어: 'cleaning' };
 const APPEALS_BY_CAT = { 뷰티: ['사용 장면', '성분 수치', '기간 체감'], 식품: ['조리 장면', '원재료', '간편함'], 카케어: ['사용 장면', '전후 비교', '간편함'] };
 const ORIG = new Map([...WORKSPACES, ...PRODUCTS].map((x) => [x.id, { name: x.name, re: x.re }]));
+// 처음 사용하는 사용자가 등록한 업체 · 제품은 tag: 'new'로 따로 표시해요 (숙련된 사용자 화면에는 섞이지 않아요)
+let SAVE_TAG = null;
+export const setSaveTag = (t) => { SAVE_TAG = t || null; };
 const esc = (ch) => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const loose = (t) => t.replace(/\s+/g, '').split('').map(esc).join('\\s*');
 // '무향 섬유유연제 2L'처럼 용량이 붙은 이름은 '무향 섬유유연제'라고만 해도 찾아요
@@ -191,28 +228,29 @@ const plain = (o) => { const { re, brand, ...rest } = o; return JSON.parse(JSON.
 export function applyCatalog(cat) {
   if (!cat) return;
   for (const [id, d] of Object.entries(cat.ws || {})) {
-    const cur = WORKSPACES.find((w) => w.id === id);
+    const cur = MASTER_WS.find((w) => w.id === id);
     const next = { ...d, id, re: reFor(id, d.name) };
-    if (cur) Object.assign(cur, next); else WORKSPACES.push(next);
+    if (cur) Object.assign(cur, next); else MASTER_WS.push(next);
   }
   for (const [id, d] of Object.entries(cat.products || {})) {
-    const cur = PRODUCTS.find((p) => p.id === id);
+    const cur = MASTER_PR.find((p) => p.id === id);
     const next = { ...d, id, re: reFor(id, d.name) };
-    if (cur) Object.assign(cur, next); else PRODUCTS.push(next);
+    if (cur) Object.assign(cur, next); else MASTER_PR.push(next);
   }
-  for (const p of PRODUCTS) p.brand = wsById(p.ws)?.name || p.brand;
+  for (const p of MASTER_PR) p.brand = masterWs(p.ws)?.name || p.brand;
+  refreshScope();
 }
 export const normUrl = (u) => { const t = String(u || '').trim(); return !t ? '' : /^https?:\/\//i.test(t) ? t : `https://${t}`; };
 const today = () => { const d = new Date(); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
 // 업체 저장: 필수는 업체명 · 사이트 링크. 나머지는 비워 두면 기본값을 써요.
 export function saveWorkspace(id, f, me) {
   const cat = loadCatalog();
-  const cur = id ? wsById(id) : null;
+  const cur = id ? masterWs(id) : null;
   const wid = cur ? cur.id : `ws_${Date.now().toString(36)}`;
   const name = f.name.trim();
   const base = cur ? plain(cur) : {
     share: 0, color: WS_COLORS[WORKSPACES.length % WS_COLORS.length], defaultAccount: null, naming: '브랜드_제품_목표_MMDD', channel: 'Meta',
-    budget: { monthly: 0, autoCap: 0 }, policy: `신규 · ${today()} ${me} 등록 · 운영 규칙 승인 전`,
+    budget: { monthly: 0, autoCap: 0 }, policy: `신규 · ${today()} ${me} 등록 · 운영 규칙 승인 전`, ...(SAVE_TAG ? { tag: SAVE_TAG } : {}),
   };
   const prevNames = cur && cur.name !== name ? [...new Set([...(cur.prevNames || []), cur.name])] : cur?.prevNames || [];
   const data = {
@@ -221,15 +259,16 @@ export function saveWorkspace(id, f, me) {
   };
   cat.ws[wid] = data;
   saveCatalog(cat);
+  if (SCOPE) SCOPE.ws.add(wid);
   applyCatalog({ ws: { [wid]: data } });
-  for (const p of PRODUCTS) if (p.ws === wid) p.brand = name;
+  for (const p of MASTER_PR) if (p.ws === wid) p.brand = name;
   return wid;
 }
 // 제품 저장: 필수는 상품명. 상품 링크를 비우면 업체 사이트 링크를 써요.
 export function saveProduct(id, f) {
   const cat = loadCatalog();
-  const cur = id ? productById(id) : null;
-  const ws = wsById(f.ws) || wsById(cur?.ws);
+  const cur = id ? masterProduct(id) : null;
+  const ws = masterWs(f.ws) || masterWs(cur?.ws);
   const pid = cur ? cur.id : `np_${Date.now().toString(36)}`;
   const name = f.name.trim();
   const short = name.length > 8 ? `${name.slice(0, 8)}…` : name;
@@ -237,6 +276,7 @@ export function saveProduct(id, f) {
     weekly: false, accountId: ws.defaultAccount || null, appeals: APPEALS_BY_CAT[ws.cat] || ['사용 장면', '제품 특징', '구매 혜택'],
     target: '대한민국 전체', age: [20, 54], gender: 'all', rule: { objective: 'sales', daily: 50000, by: ws.manager, at: today() },
     hooks: [[short, '지금 만나 보세요'], [`${short},`, '매일 쓰기 좋은 선택'], ['처음이라면', '지금이 좋아요'], ['후기로 확인한', '만족도'], ['오늘만', '특별 혜택']],
+    ...(SAVE_TAG ? { tag: SAVE_TAG } : {}),
   };
   const spec = (f.spec || '').trim();
   const data = {
@@ -248,6 +288,7 @@ export function saveProduct(id, f) {
   };
   cat.products[pid] = data;
   saveCatalog(cat);
+  if (SCOPE) SCOPE.products.add(pid);
   applyCatalog({ products: { [pid]: data } });
   return pid;
 }

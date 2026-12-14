@@ -42,7 +42,7 @@ const avgPerf = (list) => { const n = list.length || 1; const t = sumPerf(list);
 // ---------- 공통 ----------
 const today = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const isToday = (at, key) => !!at && String(at).slice(0, 10) === key;
-const accWs = (S, accountId) => { for (const p of S.platforms || []) { const a = p.accounts.find((x) => x.id === accountId); if (a) return wsByBrand(a.brand)?.id || null; } return null; };
+const accWs = (S, accountId) => { for (const p of S.platforms || []) { const a = p.accounts.find((x) => x.id === accountId); if (a) return (a.wsId && wsById(a.wsId) ? a.wsId : wsByBrand(a.brand)?.id) || null; } return null; };
 const wsOfCampaign = (S, c) => accWs(S, c.accountId) || (c.productId && productById(c.productId)?.ws) || null;
 const wsOfJob = (S, j) => S.projects?.[j.projectId]?.wsId || null;
 const realJobs = (S) => Object.values(S.jobs || {}).filter((j) => !j.driven);

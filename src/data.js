@@ -16,6 +16,8 @@ export const PLATFORM_META = {
   google: { name: 'Google Ads', short: 'Google', mark: 'G', color: '#0f766e', desc: '검색 · YouTube · 디스플레이 광고' },
   tiktok: { name: 'TikTok Ads', short: 'TikTok', mark: 'T', color: '#171717', desc: 'TikTok 피드 광고' },
   naver: { name: '네이버 검색광고', short: '네이버', mark: 'N', color: '#15803d', desc: '네이버 검색 · 쇼핑검색 광고' },
+  kakao: { name: '카카오 광고', short: '카카오', mark: 'K', color: '#8a6d00', desc: '카카오톡 · 다음 디스플레이 광고' },
+  atms: { name: 'ATMS 연동 광고 계정', short: 'ATMS', mark: 'A', color: '#163591', desc: 'ATMS에서 관리하는 광고 계정', logo: 'img/plg-atms.svg', logoBg: '#163591' },
 };
 
 // 라이브러리 광고 매체 (광고가 노출된 매체)
@@ -44,7 +46,11 @@ export const PLATFORMS_INIT = [
   },
   { id: 'tiktok', status: 'disconnected', accounts: [] },
   { id: 'naver', status: 'disconnected', accounts: [] },
+  { id: 'kakao', status: 'disconnected', accounts: [] },
+  { id: 'atms', status: 'disconnected', accounts: [] },
 ];
+// 처음 사용하는 사용자: 광고 계정이 하나도 연결되지 않은 상태로 시작해요
+export const PLATFORMS_EMPTY = () => PLATFORMS_INIT.map((p) => ({ id: p.id, status: 'disconnected', accounts: [] }));
 
 // 연결 시뮬레이션 시 발견되는 예시 계정
 export const DISCOVERABLE = {
@@ -55,6 +61,27 @@ export const DISCOVERABLE = {
   naver: [{ id: 'act_nv_1', name: '루미에르랩 검색광고', extId: '2410587', brand: '루미에르랩', brandShort: '루미에르랩' }],
   meta: [{ id: 'act_meta_9', name: '루미에르랩 해외몰', extId: 'act_390551287', brand: '루미에르랩', brandShort: '루미에르랩G' }],
   google: [{ id: 'act_g_9', name: '그린데이', extId: '519-207-3381', brand: '그린데이', brandShort: '그린데이' }],
+};
+
+// 광고 매체 인증 뒤 접근할 수 있는 비즈니스 · 광고 계정 (연결 과정에서 보여 줘요)
+// st: 운영 상태 · api: 매체가 승인한 권한 (write: 광고 관리 · read: 조회만)
+const U = (a, biz, extra = {}) => ({ id: a.id, name: a.name, extId: a.extId, brand: a.brand, brandShort: a.brandShort, biz, api: a.perm || 'write', st: a.conn === 'expired' ? 'expired' : 'active', currency: 'KRW', tz: 'Asia/Seoul (GMT+9)', ...extra });
+const META0 = PLATFORMS_INIT[0].accounts;
+export const ACCOUNT_UNIVERSE = {
+  meta: [
+    U(META0[0], '루미에르랩 비즈니스'), U(META0[2], '루미에르랩 비즈니스'), U(DISCOVERABLE.meta[0], '루미에르랩 비즈니스', { st: 'disabled' }),
+    U(META0[1], '그린데이 비즈니스'), U(META0[3], '디트론 비즈니스'), U(META0[4], '정성곳간 비즈니스'), U(META0[5], '정성곳간 비즈니스'),
+  ],
+  google: [U(PLATFORMS_INIT[1].accounts[0], '루미에르랩 MCC'), U(DISCOVERABLE.google[0], '그린데이 MCC', { api: 'write' })],
+  tiktok: DISCOVERABLE.tiktok.map((a) => U(a, `${a.brand} 비즈니스 센터`)),
+  naver: DISCOVERABLE.naver.map((a) => U(a, '루미에르랩 검색광고 관리자')),
+  kakao: [],
+  // ATMS에서 관리하는 계정은 실제로는 Meta 계정이라 Meta로 이미 연결했으면 다시 연결하지 않아요
+  atms: [U(META0[0], 'ATMS · 아토모스 운영', { via: 'meta' }), U(META0[1], 'ATMS · 아토모스 운영', { via: 'meta' }), U(META0[3], 'ATMS · 아토모스 운영', { via: 'meta' })],
+};
+export const PLATFORM_JOBS = {
+  meta: '성과 분석 · 광고 세팅 · 집행', google: '검색 · 유튜브 성과 분석 · 광고 세팅', tiktok: '숏폼 광고 성과 분석 · 세팅', naver: '검색 광고 성과 분석',
+  kakao: '디스플레이 광고 성과 분석', atms: '위닝 소재 · 통합 성과 분석',
 };
 
 export const CATEGORIES = ['뷰티', '식품', '패션', '건강기능식품', '리빙', '반려동물'];

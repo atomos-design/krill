@@ -4,6 +4,8 @@ import { G, useStore } from './store.jsx';
 import { Button, StatusBadge, CONN_STATUS, Modal, Note, Empty } from './ui.jsx';
 import { PlatformMark } from './brand.jsx';
 import { PLATFORM_META, DISCOVERABLE } from './data.js';
+import { universeOf, connectedAccts } from './env.js';
+import { wsOfAcct } from './workspaces.js';
 import { fmtDate, sleep } from './utils.js';
 
 function Perm({ on, label }) {
@@ -38,7 +40,7 @@ export function Accounts() {
         ) : null}
         {ps.map((p) => {
           const pm = PLATFORM_META[p.id];
-          const discover = (DISCOVERABLE[p.id] || []).filter((a) => !p.accounts.find((x) => x.id === a.id));
+          const discover = universeOf(p.id).filter((a) => !connectedAccts(state).some((x) => x.id === a.id));
           return (
             <section className="plat" key={p.id} aria-label={pm.name}>
               <div className="plat-h">
@@ -62,7 +64,7 @@ export function Accounts() {
                   {p.accounts.map((a) => (
                     <div className="acct" key={a.id}>
                       <span>
-                        <b style={{ fontWeight: 500 }}>{a.name}</b>{a.conn === 'expired' && <span className="badge b-warning" style={{ marginLeft: 6 }}><CircleAlert aria-hidden="true" />연결 만료</span>}<span className="t-cap c3" style={{ display: 'block' }}>{a.currency} · Asia/Seoul{a.conn === 'expired' ? ` · ${fmtDate(a.expiredAt)} 만료` : ''}</span>
+                        <b style={{ fontWeight: 500 }}>{a.name}</b>{a.conn === 'expired' && <span className="badge b-warning" style={{ marginLeft: 6 }}><CircleAlert aria-hidden="true" />연결 만료</span>}<span className="t-cap c3" style={{ display: 'block' }}>{wsOfAcct(a)?.name ? `${wsOfAcct(a).name} · ` : '업체 미지정 · '}{a.currency} · Asia/Seoul{a.conn === 'expired' ? ` · ${fmtDate(a.expiredAt)} 만료` : ''}</span>
                         <span className="show-m row-wrap" style={{ gap: 10, marginTop: 4 }}><Perm on label="읽기" /><Perm on={a.perm === 'write'} label="광고 생성 및 수정" /></span>
                       </span>
                       <span className="hide-m c2 num">{a.extId}</span>

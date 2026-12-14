@@ -142,6 +142,7 @@ export const Explorer = ({ size = 120, float, label }) => <Abloo height={size * 
 
 export function PlatformMark({ id, size }) {
   const p = PLATFORM_META[id] || { mark: '?', color: '#737373', name: id };
+  if (p.logo) return <span className={`pmark is-logo ${size === 'lg' ? 'pmark-lg' : ''}`} style={p.logoBg ? { background: p.logoBg, boxShadow: 'none' } : undefined} aria-hidden="true"><img src={p.logo} alt="" /></span>;
   return <span className={`pmark ${size === 'lg' ? 'pmark-lg' : ''}`} style={{ background: p.color }} aria-hidden="true">{p.mark}</span>;
 }
 export function MediaMark({ media }) {

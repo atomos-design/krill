@@ -1,7 +1,7 @@
 // 광고 성과 공통 데이터 — 광고 라이브러리 · 성과 관리 · 브리핑 · 채팅이 모두 여기 값을 써요.
 // 광고 계정(ATMS · Meta · Google)에서 받은 캠페인 × 소재 × 일자 단위 원본을 모아 두고, 비율 지표는 합계에서 다시 계산해요.
 import { CREATIVES } from './data.js';
-import { WORKSPACES, wsById, wsByBrand } from './workspaces.js';
+import { WORKSPACES, wsById, wsByBrand, wsOfAcct } from './workspaces.js';
 import { pad } from './utils.js';
 
 const LS_PERF = 'krill-perf';
@@ -93,10 +93,10 @@ export const fmtMetric = (k, v) => {
 // ---------- 운영 데이터가 있는 캠페인 (광고 계정 동기화) ----------
 // id가 S.campaigns에 있으면 이름 · 상태는 그쪽을 따라요. trend: 최근 14일 흐름
 const SYNCED = [
-  { id: 'cp1', wsId: 'ws_lumiere', productId: 'np3', platform: 'Meta', objective: 'sales', spend: 80000, aov: 32000, ctr: 1.7, cvr: 0.046, freq: 1.7, start: -40, ads: [{ cr: 'o2', w: 1, trend: 'stable' }] },
-  { id: 'cp2', wsId: 'ws_lumiere', productId: 'np4', platform: 'Meta', objective: 'sales', spend: 110000, aov: 35000, ctr: 2.4, cvr: 0.036, freq: 1.8, start: -30, pausedAt: -2, ads: [{ cr: 'o1', w: 1, trend: 'win' }] },
+  { id: 'cp1', accountId: 'act_meta_1', wsId: 'ws_lumiere', productId: 'np3', platform: 'Meta', objective: 'sales', spend: 80000, aov: 32000, ctr: 1.7, cvr: 0.046, freq: 1.7, start: -40, ads: [{ cr: 'o2', w: 1, trend: 'stable' }] },
+  { id: 'cp2', accountId: 'act_meta_1', wsId: 'ws_lumiere', productId: 'np4', platform: 'Meta', objective: 'sales', spend: 110000, aov: 35000, ctr: 2.4, cvr: 0.036, freq: 1.8, start: -30, pausedAt: -2, ads: [{ cr: 'o1', w: 1, trend: 'win' }] },
   { id: 'pc_ld1', name: '루미에르랩 · 세럼 번들 리타깃팅', wsId: 'ws_lumiere', productId: 'np4', accountId: 'act_meta_1', platform: 'Meta', objective: 'sales', dailyBudget: 60000, status: 'active', spend: 85000, aov: 52000, ctr: 2.1, cvr: 0.022, freq: 2.0, start: -9, ads: [{ cr: 'o3', w: 1, trend: 'up' }] },
-  { id: 'cp5', wsId: 'ws_lumiere', productId: null, platform: 'Google', objective: 'traffic', spend: 28000, aov: 33000, ctr: 4.2, cvr: 0.012, freq: 1.2, start: -60, ads: [{ cr: null, w: 1, trend: 'stable' }] },
+  { id: 'cp5', accountId: 'act_g_1', wsId: 'ws_lumiere', productId: null, platform: 'Google', objective: 'traffic', spend: 28000, aov: 33000, ctr: 4.2, cvr: 0.012, freq: 1.2, start: -60, ads: [{ cr: null, w: 1, trend: 'stable' }] },
   { id: 'pc_gd1', name: '그린데이 · 오트 그래놀라 상시', wsId: 'ws_greenday', productId: 'np5', accountId: 'act_meta_2', platform: 'Meta', objective: 'sales', dailyBudget: 70000, status: 'active', spend: 95000, aov: 25800, ctr: 1.9, cvr: 0.05, freq: 1.9, start: -35, ads: [{ cr: 'o4', w: 0.65, trend: 'fatigue' }, { cr: 'o8', w: 0.35, trend: 'stable', start: -12 }] },
   { id: 'pc_dt1', name: '디트론 · 카샴푸 상시 판매', wsId: 'ws_detron', productId: 'np7', accountId: 'act_meta_4', platform: 'Meta', objective: 'sales', dailyBudget: 110000, status: 'active', spend: 96000, aov: 36000, ctr: 1.6, cvr: 0.03, freq: 1.8, start: -45, ads: [{ cr: 'o5', w: 1, trend: 'down' }] },
   { id: 'pc_dt2', name: '디트론 · 아로마 프리워시 런칭', wsId: 'ws_detron', productId: 'np6', accountId: 'act_meta_4', platform: 'Meta', objective: 'sales', dailyBudget: 50000, status: 'active', spend: 45000, aov: 24000, ctr: 1.5, cvr: 0.028, freq: 1.2, start: -2, ads: [{ cr: 'o6', w: 1, trend: 'new' }] },
@@ -109,21 +109,29 @@ export function savePerf(p) { try { localStorage.setItem(LS_PERF, JSON.stringify
 export function clearPerf() { try { localStorage.removeItem(LS_PERF); } catch (e) { /* noop */ } }
 
 // 처음 사용하는 사용자는 아직 운영 데이터가 없어요. 직접 집행을 시작한 광고만 성과가 쌓여요.
-export const hasHistory = (S) => S.prefs?.startMode !== 'new';
+// 연결된 광고 계정 · 그 계정이 연결된 업체 (처음 사용하는 사용자는 직접 연결한 계정만 있어요)
+export function acctOf(S, id) { for (const p of S.platforms || []) { if (p.status !== 'connected') continue; const a = p.accounts.find((x) => x.id === id); if (a) return { ...a, platform: p.id }; } return null; }
+export const acctOn = (S, id) => !!acctOf(S, id);
+const syncedWs = (S, c) => { const a = acctOf(S, c.accountId); return a ? (wsOfAcct(a)?.id || null) : null; };
+const syncedOn = (S, c) => { const w = syncedWs(S, c); return !!w && WORKSPACES.some((x) => x.id === w); };
+// 광고 계정에서 가져온 기존 성과가 있는지
+export const hasHistory = (S) => SYNCED.some((c) => syncedOn(S, c));
+export const syncedOf = (accountId) => SYNCED.filter((c) => c.accountId === accountId);
 export function madeCreatives(S) { (S.perf?.made || []).forEach((c) => { if (!CREATIVES.some((x) => x.id === c.id)) CREATIVES.push(c); }); }
 
 export function perfCampaigns(S) {
   const today = keyOf(new Date());
-  const base = hasHistory(S) ? SYNCED : [];
+  const base = SYNCED.filter((c) => syncedOn(S, c)).map((c) => ({ ...c, wsId: syncedWs(S, c) }));
   // 시작한 뒤 KRILL로 새로 집행한 캠페인만 더해요 (처음 사용하는 사용자는 이것만 있어요)
   const own = (S.campaigns || []).filter((c) => ['active', 'paused'].includes(c.status) && !SYNCED.some((b) => b.id === c.id) && String(c.createdAt || '') >= (S.prefs?.startAt || '2026-12-13'));
   const fromS = own.map((c) => {
-    const ws = WORKSPACES.find((w) => (S.platforms || []).some((p) => p.accounts.some((a) => a.id === c.accountId && wsByBrand(a.brand)?.id === w.id))) || WORKSPACES[0];
+    const ws = WORKSPACES.find((w) => (S.platforms || []).some((p) => p.accounts.some((a) => a.id === c.accountId && wsOfAcct(a)?.id === w.id))) || WORKSPACES[0];
+    if (!ws) return null;
     const st = String(c.createdAt || '').slice(0, 10) || today;
     return { id: c.id, wsId: ws.id, productId: c.productId, platform: c.platform || 'Meta', objective: c.objective === 'traffic' ? 'traffic' : 'sales', spend: Math.round((c.dailyBudget || 50000) * 0.9), aov: 30000, ctr: 1.8, cvr: 0.03, freq: 1.2, start: diffDays(st, today), ads: (c.ads || []).filter((a) => a.creativeId).map((a) => ({ cr: a.creativeId, w: 1 / Math.max(1, (c.ads || []).length), trend: 'new' })) };
   });
-  const extra = (S.perf?.extraCamps || []).map((c) => ({ ...c, start: diffDays(c.startKey, today) }));
-  return [...base, ...fromS, ...extra].map((p) => {
+  const extra = (S.perf?.extraCamps || []).filter((c) => WORKSPACES.some((w) => w.id === c.wsId)).map((c) => ({ ...c, start: diffDays(c.startKey, today) }));
+  return [...base, ...fromS.filter(Boolean), ...extra].map((p) => {
     const sc = (S.campaigns || []).find((c) => c.id === p.id);
     return { ...p, name: sc?.name || p.name, status: sc?.status || p.status || 'active', dailyBudget: sc?.dailyBudget || p.dailyBudget || p.spend, accountId: sc?.accountId || p.accountId, startDate: dayAdd(today, p.start), source: sc?.source || p.source || 'synced', updatedAt: sc?.updatedAt || null };
   });
@@ -192,7 +200,7 @@ export const daysIn = (r) => { const out = []; for (let k = r.from; k <= r.to; k
 const match = (row, f) => (!f.wsId || f.wsId === 'all' || row.wsId === f.wsId) && (!f.productId || f.productId === 'all' || row.productId === f.productId) && (!f.platform || f.platform === 'all' || row.platform === f.platform) && (!f.campIds || f.campIds.includes(row.campId)) && (!f.cr || row.cr === f.cr) && (!f.campId || row.campId === f.campId);
 const cache = new Map();
 export function rowsIn(S, r, f = {}) {
-  const key = JSON.stringify([r.from, r.to, f, S.brief?.perfTick || 0, S.perf?.overrides, (S.perf?.extraCamps || []).length, (S.campaigns || []).map((c) => c.id + c.status).join(), S.prefs?.startMode, new Date().getHours(), new Date().getMinutes()]);
+  const key = JSON.stringify([r.from, r.to, f, S.brief?.perfTick || 0, S.perf?.overrides, (S.perf?.extraCamps || []).length, (S.campaigns || []).map((c) => c.id + c.status).join(), S.prefs?.startMode, (S.platforms || []).map((p) => p.status + p.accounts.map((a) => a.id + (a.wsId || '')).join()).join(), WORKSPACES.length, new Date().getHours(), new Date().getMinutes()]);
   if (cache.has(key)) return cache.get(key);
   const cams = perfCampaigns(S);
   const out = daysIn(r).flatMap((k) => dayRows(S, k, cams)).filter((x) => match(x, f));
